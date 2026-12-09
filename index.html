@@ -431,7 +431,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
       </div>
       <div class="spread"><h3>Daftar karyawan</h3><button class="btn primary" id="karTambah">+ Karyawan</button></div>
       <div id="karList"></div>
-      <div class="list" id="akunCard" hidden style="padding:16px"><h3>Akun toko</h3><div class="small muted" style="margin:6px 0 10px">HP ini masuk sebagai <b id="akunEmail"></b>. Data tersinkron di semua HP yang memakai akun yang sama.</div><button class="btn danger" id="akunKeluar">Keluar dari akun toko</button></div>
+      <div class="list" id="akunCard" hidden style="padding:16px"><h3>Akun toko</h3><div class="small muted" style="margin:6px 0 10px">HP ini masuk sebagai <b id="akunEmail"></b>. Data tersinkron di semua HP yang memakai akun yang sama.</div><div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" id="akunTes">Tes koneksi ke server</button><button class="btn danger" id="akunKeluar">Keluar dari akun toko</button></div><div class="small" id="akunHasil" style="margin-top:10px;white-space:pre-wrap"></div></div>
     </div>
 
     <div id="a-pelanggan" class="view" hidden>
@@ -1841,7 +1841,7 @@ const Store = {
     let user = await new Promise(res => { const off = auth.onAuthStateChanged(x => { off(); res(x); }); });
     if (!user) user = await loginAkun(auth);
     const db = firebase.firestore();
-    try { db.settings({ ignoreUndefinedProperties: true }); } catch (e) {}
+    try { db.settings({ ignoreUndefinedProperties: true, experimentalForceLongPolling: true }); } catch (e) {}
     try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
     this.db = db; this.auth = auth; this.mode = "cloud";
     this.inc = (col, id, f, d) => fireWrite(db.collection(col).doc(id).update({ [f]: firebase.firestore.FieldValue.increment(d) }));
@@ -3359,6 +3359,21 @@ function formPin(judul, onOk) {
       };
     });
 }
+$("#akunTes").onclick = async ev => {
+  const out = $("#akunHasil"), b = ev.target; b.disabled = true; out.style.color = "var(--muted)"; out.textContent = "Menguji sambungan…";
+  const email = (Store.auth.currentUser || {}).email || "(tidak ada)";
+  try {
+    const d = await Promise.race([Store.db.collection("config").doc("umum").get({ source: "server" }), new Promise((_, no) => setTimeout(() => no({ code: "timeout", message: "Tidak ada jawaban dari server dalam 20 detik." }), 20000))]);
+    if (!d.exists) { out.textContent = "Server terjangkau, tetapi data awal belum ada. Membuat data awal…"; await seedCloud(); out.style.color = "var(--ok)"; out.textContent = "Berhasil. Data awal dibuat untuk " + email + ". Memuat ulang…"; setTimeout(() => location.reload(), 1200); }
+    else { out.style.color = "var(--ok)"; out.textContent = "Berhasil terhubung ke server sebagai " + email + ". Data ada."; }
+  } catch (e) {
+    out.style.color = "var(--bad)";
+    const kode = (e && e.code) || "tidak diketahui";
+    const arti = kode === "permission-denied" ? "Ditolak aturan Firestore. Cek email di Rules sama dengan email akun toko, lalu Publish." : kode === "unavailable" || kode === "timeout" ? "Server tidak terjangkau dari jaringan ini. Coba ganti Wi-Fi ke data seluler atau sebaliknya, matikan pemblokir iklan atau DNS pribadi, lalu coba lagi." : kode === "failed-precondition" ? "Database Firestore belum dibuat atau belum siap di proyek ini." : "";
+    out.textContent = "Gagal (" + kode + ")\nEmail: " + email + "\n" + (arti ? arti + "\n" : "") + ((e && e.message) || "");
+  }
+  b.disabled = false;
+};
 $("#akunKeluar").onclick = async () => { if (await konfirmasi("Keluar dari akun toko di HP ini? Untuk masuk lagi perlu email dan password akun toko.", "Keluar")) { try { await Store.auth.signOut(); } catch (e) {} simpanSesi(null, true); location.reload(); } else tutup(); };
 const kodePulihBaru = () => { const h = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; return [...crypto.getRandomValues(new Uint8Array(8))].map(b => h[b % h.length]).join(""); };
 const normKode = k => String(k || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
