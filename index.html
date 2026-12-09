@@ -1845,7 +1845,7 @@ const Store = {
     try { await db.enablePersistence({ synchronizeTabs: true }); } catch (e) {}
     this.db = db; this.auth = auth; this.mode = "cloud";
     this.inc = (col, id, f, d) => fireWrite(db.collection(col).doc(id).update({ [f]: firebase.firestore.FieldValue.increment(d) }));
-    try { const d = await db.collection("config").doc("umum").get({ source: "server" }); if (!d.exists) await seedCloud(); } catch (e) { console.warn("seed", e); }
+    try { const d = await db.collection("config").doc("umum").get({ source: "server" }); this.serverOk = true; if (!d.exists) await seedCloud(); } catch (e) { console.warn("seed", e); }
   },
   async get(col, filters, lim) {
     if (this.mode === "local") { const m = Local.view(col, filters); return m; }
@@ -3916,8 +3916,9 @@ renderSemua();
     else AKUN_PEMILIK = false;
     PERAN = AKUN_PEMILIK ? "pemilik" : "karyawan";
   }
-  const timer = setTimeout(() => { if (!loaded.meja) setSync("err", "Belum tersambung"); }, 10000);
-  const tandai = (k, meta) => { if (meta && !meta.fromCache) { loaded[k] = true; if (loaded.meja && loaded.produk && Store.mode === "cloud") { clearTimeout(timer); setSync("ok", "Tersinkron"); } } };
+  const timer = setTimeout(() => { if (!loaded.meja && !Store.serverOk) setSync("err", "Belum tersambung"); }, 10000);
+  const got = {};
+  const tandai = (k, meta) => { got[k] = true; if (meta && !meta.fromCache) loaded[k] = true; if (Store.mode === "cloud" && ((loaded.meja && loaded.produk) || (Store.serverOk && got.meja && got.produk))) { clearTimeout(timer); setSync("ok", "Tersinkron"); } };
   let rekapAwal = false;
   Store.subscribe("config", (m, meta) => {
     const izinLama = bolehPenuh();
