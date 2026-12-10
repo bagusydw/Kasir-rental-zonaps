@@ -107,6 +107,12 @@ select.field{padding-right:8px}
 .prod-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:8px}
 .prod{text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:7px 9px;display:flex;flex-direction:column;gap:2px;min-height:70px;position:relative}
 .prod .nm{font-weight:600;line-height:1.2;font-size:13px}
+.prod .pimg{width:100%;height:58px;object-fit:cover;border-radius:7px;margin-bottom:2px;background:var(--line)}
+.thumb{width:42px;height:42px;border-radius:9px;object-fit:cover;flex:none;border:1px solid var(--line);background:var(--surface)}
+.thumb.kosong{display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--muted);font-size:16px}
+.fotoBox{display:flex;gap:12px;align-items:center}
+.fotoPrev{width:84px;height:84px;border-radius:12px;border:1px dashed var(--line);background:var(--surface);display:flex;align-items:center;justify-content:center;overflow:hidden;flex:none;text-align:center;font-size:11px;color:var(--muted);padding:4px}
+.fotoPrev img{width:100%;height:100%;object-fit:cover;margin:-4px}
 .prod .pr{font-family:var(--f-mono);font-size:12.5px;margin-top:auto}
 .prod .sk{font-size:11px;color:var(--muted)}
 .prod.low .sk{color:var(--warn);font-weight:600}
@@ -1962,10 +1968,10 @@ const PAD_SVG = '<svg class="pad" viewBox="0 0 30 20" fill="none" stroke="curren
 function shiftBuka() { const e = Object.entries(SHIFT).filter(([, x]) => x.status === "buka").sort((a, b) => b[1].buka - a[1].buka)[0]; return e ? { id: e[0], ...e[1] } : null; }
 function renderShiftBar() {
   const el = $("#shiftBar"); if (!el) return; const sh = shiftBuka();
-  el.innerHTML = sh ? `<div class="list" style="padding:10px 12px;display:flex;align-items:center;gap:10px"><span class="dotk" style="background:var(--ok);margin:0"></span><div class="grow" style="min-width:0"><div class="t1" style="font-weight:600;overflow:hidden;text-overflow:ellipsis">Shift ${esc(sh.kasir)}</div><div class="small muted">Sejak ${jam(sh.buka)} · modal ${rp(sh.modal)}</div></div><button class="btn ghost" id="shiftLap">Laporan</button><button class="btn" id="shiftTutup">Tutup shift</button></div>`
+  el.innerHTML = sh ? `<div class="list" style="padding:10px 12px;display:flex;align-items:center;flex-wrap:wrap;gap:10px"><span class="dotk" style="background:var(--ok);margin:0"></span><div class="grow" style="min-width:0"><div class="t1" style="font-weight:600;overflow:hidden;text-overflow:ellipsis">Shift ${esc(sh.kasir)}</div><div class="small muted">Sejak ${jam(sh.buka)} · modal ${rp(sh.modal)}</div></div><button class="btn ghost" id="shiftLap">Laporan</button><button class="btn" id="shiftTutup">Tutup shift</button>${CFG.kunciPin ? `<button class="btn primary" id="shiftPindah" style="flex:1 1 100%">Pindah shift ke kasir berikutnya</button>` : ""}</div>`
     : `<div class="list" style="padding:10px 12px;display:flex;align-items:center;gap:10px"><span class="dotk" style="background:var(--muted);margin:0"></span><div class="grow small muted">Shift belum dibuka</div><button class="btn primary" id="shiftBuka">Buka shift</button></div>`;
 }
-$("#shiftBar").onclick = e => { if (e.target.closest("#shiftBuka")) bukaShift(); const t = e.target.closest("#shiftTutup"); if (t) { const sh = shiftBuka(); if (sh) tutupShift(sh.id); } const l = e.target.closest("#shiftLap"); if (l) { const sh = shiftBuka(); if (sh) shiftSementara(sh.id); } };
+$("#shiftBar").onclick = e => { if (e.target.closest("#shiftBuka")) bukaShift(); const t = e.target.closest("#shiftTutup"); if (t) { const sh = shiftBuka(); if (sh) tutupShift(sh.id); } const l = e.target.closest("#shiftLap"); if (l) { const sh = shiftBuka(); if (sh) shiftSementara(sh.id); } const pd = e.target.closest("#shiftPindah"); if (pd) { const sh = shiftBuka(); if (sh) tutupShift(sh.id, true); } };
 async function bukaShift(modalAwal) {
   if (shiftBuka()) { toast("Shift sudah terbuka. Tutup dulu sebelum membuka yang baru."); return; }
   sheet(`<h2>Buka shift</h2><div class="muted small">Kasir: <b style="color:var(--fg)">${esc(namaSaya() || "Pemilik")}</b></div>
@@ -1980,7 +1986,7 @@ async function bukaShift(modalAwal) {
       };
     });
 }
-async function tutupShift(id) {
+async function tutupShift(id, pindah) {
   const sh = SHIFT[id]; if (!sh) return;
   sheet(`<h2>Tutup shift</h2><div class="empty">Menghitung…</div>`);
   let trx = [], kel = [];
@@ -1989,7 +1995,7 @@ async function tutupShift(id) {
     kel = Object.values(await Store.get("keluar", [["tanggal", ">=", sh.tanggal]], 5000)).filter(k => (k.waktu || 0) >= sh.buka);
   } catch (e) { toast("Gagal menghitung shift. Coba lagi."); tutup(); return; }
   const ag = agregat(trx), keluar = kel.reduce((a, k) => a + (Number(k.jumlah) || 0), 0), harapan = sh.modal + ag.tunai - keluar;
-  sheet(`<h2>Tutup shift</h2><div class="muted small">${esc(sh.kasir)} · ${jam(sh.buka)} sampai sekarang · ${ag.trx} transaksi</div>
+  sheet(`<h2>${pindah ? "Pindah shift" : "Tutup shift"}</h2><div class="muted small">${esc(sh.kasir)} · ${jam(sh.buka)} sampai sekarang · ${ag.trx} transaksi</div>
     <div class="list" style="padding:4px 14px">
       <div class="totline"><span>Uang awal (modal)</span><b class="num">${rp(sh.modal)}</b></div>
       <div class="totline"><span>Penjualan tunai</span><b class="num in-c">+ ${rp(ag.tunai)}</b></div>
@@ -2000,7 +2006,7 @@ async function tutupShift(id) {
     <label class="form" style="gap:6px"><span class="label">Uang hasil hitung di laci</span><input class="field num" id="shFisik" type="number" inputmode="numeric" min="0" placeholder="${harapan}"></label>
     <div class="totline"><span>Selisih</span><b class="num" id="shSel">—</b></div>
     <label class="form" style="gap:6px"><span class="label">Catatan (opsional)</span><input class="field" id="shCat" placeholder="mis. uang kembalian kurang"></label>
-    <button class="btn primary block" id="shOk">Tutup shift</button><button class="btn ghost block" data-close>Batal</button>`, el => {
+    <button class="btn primary block" id="shOk">${pindah ? "Tutup & pindah ke kasir berikutnya" : "Tutup shift"}</button><button class="btn ghost block" data-close>Batal</button>`, el => {
       const inp = el.querySelector("#shFisik"), sel = el.querySelector("#shSel");
       inp.oninput = () => { if (inp.value === "") { sel.textContent = "—"; sel.style.color = ""; return; } const d = Math.round(Number(inp.value)) - harapan; sel.textContent = (d > 0 ? "+ " : "") + rp(d) + (d === 0 ? " (pas)" : d > 0 ? " (lebih)" : " (kurang)"); sel.style.color = d === 0 ? "var(--ok)" : "var(--bad)"; };
       el.querySelector("#shOk").onclick = async ev => {
@@ -2008,7 +2014,7 @@ async function tutupShift(id) {
         const fisik = Math.round(Number(inp.value)) || 0; ev.target.disabled = true;
         const data = { status: "tutup", tutup: Date.now(), uangFisik: fisik, harapan, selisih: fisik - harapan, catatan: el.querySelector("#shCat").value.trim(), keluarKas: keluar, keluarList: kel.slice(0, 30).map(k => ({ k: String(k.ket || KELUAR_KAT[k.kategori] || k.kategori || "").slice(0, 40), j: Number(k.jumlah) || 0 })),
           ringkasan: { trx: ag.trx, total: ag.total, tunai: ag.tunai, qris: ag.qris, transfer: ag.transfer, online: ag.online, komisi: ag.komisi } };
-        try { await aman(() => Store.update("shift", id, data)); ringkasShift({ ...sh, ...data }, true); } catch (e) { ev.target.disabled = false; }
+        try { await aman(() => Store.update("shift", id, data)); if (pindah) serahSimpan({ modal: fisik, dari: sh.kasir }); ringkasShift({ ...sh, ...data }, true, false, !!pindah); } catch (e) { ev.target.disabled = false; }
       };
     });
 }
@@ -2029,13 +2035,22 @@ function shiftTeks(sh, sementara) {
   L.push(g, tengah(sementara ? "Belum ditutup" : "Shift ditutup " + jam(sh.tutup)));
   return L.join("\n");
 }
-function ringkasShift(sh, baru, sementara) {
+const SERAH_KEY = "rentalps-serah";
+function serahSimpan(x) { try { localStorage.setItem(SERAH_KEY, JSON.stringify({ ...x, t: Date.now() })); } catch (e) {} }
+function serahAmbil() { try { const x = JSON.parse(localStorage.getItem(SERAH_KEY) || "null"); if (x && Date.now() - x.t < 12 * 3600e3) return x; localStorage.removeItem(SERAH_KEY); } catch (e) {} return null; }
+function serahHapus() { try { localStorage.removeItem(SERAH_KEY); } catch (e) {} }
+async function serahBukaShift() {
+  const x = serahAmbil(); if (!x || !SESI || !CFG.kunciPin) return;
+  serahHapus(); if (shiftBuka()) return;
+  try { await aman(() => Store.set("shift", Store.newId("sh"), { kasir: SESI.nama, kasirId: SESI.id, buka: Date.now(), tanggal: dayKey(), modal: x.modal, status: "buka", tutup: 0 })); toast(`Shift ${SESI.nama} dibuka otomatis. Modal ${rp(x.modal)} dari ${x.dari}.`); } catch (e) {}
+}
+function ringkasShift(sh, baru, sementara, pindah) {
   const tx = shiftTeks(sh, sementara), tg = new Date(sh.buka);
   bukaCetak({ judul: sementara ? "Laporan shift (sementara)" : baru ? "Shift ditutup" : "Laporan shift", teks: tx, nama: `shift-${dayKey(tg)}-${pad2(tg.getHours())}${pad2(tg.getMinutes())}`,
-    tambah: `<a class="btn ghost block" id="shWa" target="_blank" rel="noopener" style="text-decoration:none;color:var(--fg)">Kirim WhatsApp</a>${baru ? `<button class="btn block" id="shLanjut">Kasir berikutnya: buka shift</button>` : ""}`,
+    tambah: `<a class="btn ghost block" id="shWa" target="_blank" rel="noopener" style="text-decoration:none;color:var(--fg)">Kirim WhatsApp</a>${baru ? `<button class="btn ${pindah ? "primary " : ""}block" id="shLanjut">${pindah ? "Selesai: ganti ke kasir berikutnya" : "Kasir berikutnya: buka shift"}</button>` : ""}`,
     bind: el => {
       el.querySelector("#shWa").href = "https://wa.me/?text=" + encodeURIComponent(tx);
-      const l = el.querySelector("#shLanjut"); if (l) l.onclick = () => { tutup(); setTimeout(() => bukaShift(sh.uangFisik), 50); };
+      const l = el.querySelector("#shLanjut"); if (l) l.onclick = pindah ? () => { tutup(); simpanSesi(null); } : () => { tutup(); setTimeout(() => bukaShift(sh.uangFisik), 50); };
     } });
 }
 async function dataShift(sh) {
@@ -2587,6 +2602,7 @@ function renderKasir() {
   g.innerHTML = items.map(([id, p]) => {
     const s = Number(p.stok) || 0, low = s <= (Number(p.stokMin) || 0);
     return `<button class="prod ${s<=0?"out":low?"low":""}" data-add="${esc(id)}">
+      ${fotoOk(p.foto) ? `<img class="pimg" src="${esc(p.foto)}" alt="" loading="lazy">` : ""}
       ${cart[id] ? `<span class="qbadge num">${cart[id]}</span>` : ""}
       <span class="tag ${p.kategori==="angkringan"?"angk":""}">${esc(katNama(p.kategori))}</span>
       <span class="nm">${esc(p.nama)}</span>
@@ -2861,6 +2877,7 @@ function renderStok() {
   box.innerHTML = `<div class="list">${items.map(([id, p]) => {
     const s = Number(p.stok) || 0, cls = s <= 0 ? "out" : s <= (Number(p.stokMin) || 0) ? "low" : "";
     return `<div class="li">
+      ${fotoThumb(p, id)}
       <button class="grow" data-edit="${esc(id)}" style="border:0;background:none;text-align:left;padding:0;min-width:0">
         <div class="t1">${esc(p.nama)} ${p.contoh ? '<span class="tag">contoh</span>' : ""}</div>
         <div class="t2 num">${esc(katNama(p.kategori))} · ${rp(p.harga)}${stokSort === "supplier" ? " · " + esc((SUP[p.supplierId] || {}).nama || "tanpa supplier") : ""}${p.hargaBeli && (izin("izinProduk") || izin("izinLaporan")) ? " · modal " + rp(p.hargaBeli) : ""}${p.barcode ? " · " + esc(p.barcode) : ""}</div></button>
@@ -3046,11 +3063,34 @@ function formRestock(pid) {
     });
 }
 $("#addProd").onclick = () => formProduk(null);
+const fotoOk = f => typeof f === "string" && f.startsWith("data:image/");
+const fotoThumb = (p, id) => fotoOk(p.foto) ? `<img class="thumb" src="${esc(p.foto)}" alt="" loading="lazy" data-edit="${esc(id)}">` : `<span class="thumb kosong" data-edit="${esc(id)}">${esc((p.nama || "?").trim().charAt(0).toUpperCase() || "?")}</span>`;
+function kecilkanFoto(file) {
+  return new Promise((ok, gagal) => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      try {
+        const PX = 144, w = im.naturalWidth, h = im.naturalHeight, m = Math.min(w, h), c = document.createElement("canvas"); c.width = c.height = PX;
+        const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, PX, PX); g.drawImage(im, (w - m) / 2, (h - m) / 2, m, m, 0, 0, PX, PX);
+        URL.revokeObjectURL(url); ok(c.toDataURL("image/jpeg", 0.72));
+      } catch (e) { URL.revokeObjectURL(url); gagal(e); }
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); gagal(new Error("gambar")); };
+    im.src = url;
+  });
+}
 function formProduk(id, barcodeAwal = "") {
   const p = id ? PROD[id] : { nama: "", kategori: katFilter !== "semua" ? katFilter : "minuman", harga: "", stok: "", stokMin: 5, barcode: barcodeAwal };
   sheet(`
     <h2>${id ? "Ubah produk" : "Produk baru"}</h2>
     <div class="form">
+      <div class="fotoBox">
+        <div class="fotoPrev" id="fFotoPrev"></div>
+        <div class="grow" style="display:flex;flex-direction:column;gap:6px;min-width:0">
+          <div class="row" style="flex-wrap:nowrap"><button class="btn" type="button" style="flex:1" id="fFotoKam">Ambil foto</button><button class="btn" type="button" style="flex:1" id="fFotoGal">Galeri</button></div>
+          <button class="btn ghost" type="button" id="fFotoDel">Hapus foto</button>
+        </div>
+      </div>
       <label>Nama<input class="field" id="fNama" value="${esc(p.nama)}" placeholder="mis. Es Teh Manis"></label>
       <label>Kategori<select class="field" id="fKat">${Object.entries(KAT).map(([k, l]) => `<option value="${k}" ${p.kategori===k?"selected":""}>${l}</option>`).join("")}</select></label>
       <div class="two">
@@ -3073,6 +3113,21 @@ function formProduk(id, barcodeAwal = "") {
       <div class="row"><button class="btn ghost" style="flex:1" data-close>Batal</button>${id ? '<button class="btn danger" style="flex:1" id="fHapus">Hapus produk</button>' : ""}</div>
     </div>`, el => {
       el.querySelector("#fBar").onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
+      let foto = fotoOk(p.foto) ? p.foto : "";
+      const gambarFoto = () => {
+        const pv = el.querySelector("#fFotoPrev"); pv.textContent = "";
+        if (foto) { const im = document.createElement("img"); im.alt = ""; im.src = foto; pv.appendChild(im); } else pv.textContent = "Belum ada foto";
+        el.querySelector("#fFotoDel").hidden = !foto;
+      };
+      const ambilFoto = kamera => {
+        const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; if (kamera) inp.setAttribute("capture", "environment");
+        inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { foto = await kecilkanFoto(f); gambarFoto(); } catch (e) { toast("Foto tidak bisa dibaca. Coba foto lain."); } };
+        inp.click();
+      };
+      el.querySelector("#fFotoKam").onclick = () => ambilFoto(true);
+      el.querySelector("#fFotoGal").onclick = () => ambilFoto(false);
+      el.querySelector("#fFotoDel").onclick = () => { foto = ""; gambarFoto(); };
+      gambarFoto();
       const margin = () => { const b = Number(el.querySelector("#fBeli").value) || 0, j = Number(el.querySelector("#fHarga").value) || 0; el.querySelector("#fMargin").textContent = b && j ? `Untung per porsi ${rp(j - b)} (${Math.round((j - b) / j * 100)}% dari harga jual)` : "Isi harga beli supaya laporan bisa menghitung untung bersih."; };
       el.querySelector("#fBeli").oninput = margin; el.querySelector("#fHarga").oninput = margin; margin();
       el.querySelector("#fCam").onclick = () => {
@@ -3086,6 +3141,7 @@ function formProduk(id, barcodeAwal = "") {
           harga: Number(el.querySelector("#fHarga").value) || 0, hargaBeli: Number(el.querySelector("#fBeli").value) || 0, hargaOnline: Number(el.querySelector("#fOnline").value) || 0, supplierId: el.querySelector("#fSup").value, stok: Number(el.querySelector("#fStok").value) || 0,
           stokMin: Number(el.querySelector("#fMin").value) || 0, barcode: el.querySelector("#fBar").value.trim(), contoh: false,
         };
+        if (foto) data.foto = foto;
         if (!data.nama) { toast("Nama produk wajib diisi."); return; }
         if (data.barcode) { const lain = cariBarcode(data.barcode); if (lain && lain !== id) { toast(`Barcode sudah dipakai ${PROD[lain].nama}.`); return; } }
         await aman(() => Store.set("produk", id || Store.newId("p"), data));
@@ -3641,7 +3697,8 @@ function renderKaryawan() {
   $("#pinStatus").textContent = CFG.pinPemilik ? "✓ PIN pemilik sudah diatur" : "PIN pemilik belum diatur";
   $("#pinStatus").style.color = CFG.pinPemilik ? "var(--ok)" : "var(--muted)";
   $("#pinPemilikBtn").textContent = CFG.pinPemilik ? "Ganti PIN pemilik" : "Atur PIN pemilik";
-  const k = $("#kunciPin"); k.checked = !!CFG.kunciPin; k.disabled = !CFG.pinPemilik;
+  const k = $("#kunciPin"); k.checked = !!CFG.kunciPin; k.disabled = false;
+  if (kunciMenunggu && Date.now() - kunciMenunggu < 60000 && CFG.pinPemilik && !CFG.kunciPin) { kunciMenunggu = 0; setTimeout(() => { k.checked = true; k.onchange({ target: k }); }, 500); }
   const list = Object.entries(KARY).sort((a, b) => a[1].nama.localeCompare(b[1].nama));
   $("#karList").innerHTML = list.length ? `<div class="list">${list.map(([id, x]) => `
     <button class="li tap" data-kar="${esc(id)}"><span class="grow"><span class="t1" style="display:block">${esc(x.nama)}</span><span class="t2">${x.aktif === false ? "Nonaktif" : "Aktif"}${x.h ? " · PIN diatur" : " · belum ada PIN"}</span></span><span class="muted small">Ubah</span></button>`).join("")}</div>`
@@ -3651,16 +3708,19 @@ function formPin(judul, onOk) {
   sheet(`
     <h2>${esc(judul)}</h2>
     <div class="form">
-      <label>PIN baru (4–6 angka)<input class="field num" id="pin1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>
+      <label>PIN baru (4–6 angka, disarankan 4)<input class="field num" id="pin1" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>
       <label>Ulangi PIN<input class="field num" id="pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></label>
+      <label class="toggle" style="border-top:0;padding:0"><input type="checkbox" id="pinLihat"><span>Tampilkan PIN</span></label>
       <button class="btn primary block" id="pinOk">Simpan PIN</button>
       <button class="btn ghost block" data-close>Batal</button>
     </div>`, el => {
+      el.querySelector("#pinLihat").onchange = ev => { el.querySelector("#pin1").type = el.querySelector("#pin2").type = ev.target.checked ? "text" : "password"; };
+      el.querySelector("#pin2").onkeydown = ev => { if (ev.key === "Enter") el.querySelector("#pinOk").click(); };
       el.querySelector("#pinOk").onclick = async () => {
         const a = el.querySelector("#pin1").value, b = el.querySelector("#pin2").value;
         if (!/^\d{4,6}$/.test(a)) { toast("PIN harus 4 sampai 6 angka."); return; }
         if (a !== b) { toast("Kedua PIN tidak sama."); return; }
-        const sl = saltBaru(); await onOk({ h: await hashPin(a, sl), s: sl }); tutup();
+        const sl = saltBaru(); await onOk({ h: await hashPin(a, sl), s: sl, n: a.length }); tutup();
       };
     });
 }
@@ -3688,8 +3748,10 @@ $("#pinPemilikBtn").onclick = () => formPin(CFG.pinPemilik ? "Ganti PIN pemilik"
   await simpanCfg(patch); toast("PIN pemilik tersimpan");
   if (kode) setTimeout(() => sheet(`<h2>Kode pemulihan</h2><div class="muted small">Kalau suatu saat lupa PIN pemilik, kode ini satu-satunya cara masuk lagi. Tulis di kertas dan simpan di tempat aman. Kode ini tidak akan ditampilkan lagi.</div><div class="mono" style="font-size:26px;font-weight:600;text-align:center;letter-spacing:.12em;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:14px">${kode.slice(0, 4)}-${kode.slice(4)}</div><button class="btn primary block" data-close>Sudah saya catat</button>`), 80);
 });
+let kunciMenunggu = 0;
 $("#kunciPin").onchange = async e => {
   const on = e.target.checked;
+  if (on && !CFG.pinPemilik) { e.target.checked = false; kunciMenunggu = Date.now(); toast("Atur PIN pemilik dulu. Setelah tersimpan, login PIN aktif sendiri."); $("#pinPemilikBtn").click(); return; }
   try {
     if (on) simpanSesi({ id: "pemilik", nama: "Pemilik" }, true);
     await simpanCfg({ kunciPin: on });
@@ -3717,7 +3779,8 @@ function formKaryawan(id) {
         if (!nama) { toast("Isi nama karyawan."); return; }
         if (!id || a) { if (!/^\d{4,6}$/.test(a)) { toast("PIN harus 4 sampai 6 angka."); return; } if (a !== b) { toast("Kedua PIN tidak sama."); return; } }
         const data = { nama, aktif: el.querySelector("#kAktif").checked, h: x.h || "", s: x.s || "" };
-        if (a) { data.s = saltBaru(); data.h = await hashPin(a, data.s); }
+        if (x.n) data.n = x.n;
+        if (a) { data.s = saltBaru(); data.h = await hashPin(a, data.s); data.n = a.length; }
         await aman(() => Store.set("karyawan", id || Store.newId("e"), data));
         tutup(); toast("Data karyawan tersimpan");
       };
@@ -3730,6 +3793,7 @@ function formKaryawan(id) {
 function simpanSesi(x, diam) {
   SESI = x; try { if (x) localStorage.setItem("rentalps-sesi", JSON.stringify(x)); else localStorage.removeItem("rentalps-sesi"); } catch (e) {}
   if (!diam) terapkanPeran();
+  if (x && !diam) setTimeout(serahBukaShift, 400);
 }
 function terapkanPeran() {
   const lama = PERAN, pr = $("#peran");
@@ -3753,7 +3817,7 @@ $("#peran").onclick = () => {
     <button class="btn primary block" id="gantiKasir">Ganti kasir / keluar</button><button class="btn ghost block" data-close>Tutup</button>`,
     el => { el.querySelector("#gantiKasir").onclick = () => {
       const sh = shiftBuka();
-      if (sh && SESI && sh.kasir === SESI.nama) { tutup(); setTimeout(() => sheet(`<h2>Shift masih terbuka</h2><div class="muted small">Shift ${esc(sh.kasir)} belum ditutup. Tutup dulu supaya uang di laci tercatat sebelum bergantian.</div><button class="btn primary block" id="gkTutup">Tutup shift sekarang</button><button class="btn ghost block" id="gkTetap">Tetap ganti kasir</button>`, e2 => { e2.querySelector("#gkTutup").onclick = () => { tutup(); tutupShift(sh.id); }; e2.querySelector("#gkTetap").onclick = () => { tutup(); simpanSesi(null); }; }), 50); }
+      if (sh && SESI && sh.kasir === SESI.nama) { tutup(); setTimeout(() => sheet(`<h2>Shift masih terbuka</h2><div class="muted small">Shift ${esc(sh.kasir)} belum ditutup. Tutup dulu supaya uang di laci tercatat sebelum bergantian.</div><button class="btn primary block" id="gkTutup">Pindah shift: hitung kas lalu ganti kasir</button><button class="btn ghost block" id="gkTetap">Tetap ganti kasir</button>`, e2 => { e2.querySelector("#gkTutup").onclick = () => { tutup(); tutupShift(sh.id, true); }; e2.querySelector("#gkTetap").onclick = () => { tutup(); simpanSesi(null); }; }), 50); }
       else { tutup(); simpanSesi(null); } }; });
   else sheet(`<h2>${isPemilik() ? "Pemilik" : "Karyawan"}</h2><div class="muted small">Aplikasi sedang dipakai dengan akses pemilik. Aktifkan login PIN di Lainnya › Karyawan agar tiap karyawan masuk dengan PIN sendiri.</div><button class="btn ghost block" data-close>Tutup</button>`);
 };
@@ -3769,15 +3833,19 @@ function loginPulih() {
     if (!r) { toast("Kode pemulihan belum pernah dibuat di perangkat ini."); return; }
     if (!/^\d{4,6}$/.test(pn)) { toast("PIN harus 4 sampai 6 angka."); return; }
     if (await hashPin(k, r.s) !== r.h) { toast("Kode pemulihan salah."); return; }
-    const sl = saltBaru(); await simpanCfg({ pinPemilik: { h: await hashPin(pn, sl), s: sl } }); simpanSesi({ id: "pemilik", nama: "Pemilik" }); toast("PIN baru tersimpan");
+    const sl = saltBaru(); await simpanCfg({ pinPemilik: { h: await hashPin(pn, sl), s: sl, n: pn.length } }); simpanSesi({ id: "pemilik", nama: "Pemilik" }); toast("PIN baru tersimpan");
   };
 }
 function tampilLogin() {
   const L = $("#login"); $("#loginBrand").textContent = CFG.nama || "Rental PS";
   if (L.hidden) { L.hidden = false; loginPilih(); }
 }
-function loginPilih() {
+function loginPilih(paksa) {
   const list = [["pemilik", "Pemilik", "Semua akses"], ...Object.entries(KARY).filter(([, x]) => x.aktif !== false).sort((a, b) => a[1].nama.localeCompare(b[1].nama)).map(([id, x]) => [id, x.nama, "Karyawan"])];
+  let terakhir = ""; try { terakhir = localStorage.getItem("rentalps-terakhir") || ""; } catch (e) {}
+  const ix = list.findIndex(r => r[0] === terakhir); if (ix > 0) list.unshift(list.splice(ix, 1)[0]);
+  if (ix >= 0) list[0] = [list[0][0], list[0][1], list[0][2] + " · terakhir"];
+  if (list.length === 1 && !paksa) { loginPin(list[0][0]); return; }
   $("#loginStep").innerHTML = `<div class="muted" style="text-align:center">Siapa yang bertugas?</div><div class="who">${list.map(([id, n, r]) => `<button data-who="${esc(id)}">${esc(n)}<span class="r">${r}</span></button>`).join("")}</div>`;
   $("#loginStep").querySelector(".who").onclick = e => { const b = e.target.closest("[data-who]"); if (b) loginPin(b.dataset.who); };
 }
@@ -3787,31 +3855,33 @@ function loginPin(id) {
   let pin = "", sibuk = false;
   const draw = pesan => {
     $("#loginStep").innerHTML = `<div style="text-align:center"><b>${esc(nama)}</b><div class="small muted">${esc(pesan || "Masukkan PIN")}</div></div>
-      <div class="dots" id="lpDots">${Array.from({ length: Math.max(4, pin.length) }, (_, i) => `<i class="${i < pin.length ? "on" : ""}"></i>`).join("")}</div>
-      <div class="keypad" id="lpPad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-k="${n}">${n}</button>`).join("")}<button data-k="del" aria-label="Hapus angka">⌫</button><button data-k="0">0</button><button data-k="ok" class="ok">Masuk</button></div>
-      <button class="btn ghost" id="lpGanti">Bukan ${esc(nama)}? Ganti nama</button>
+      <div class="dots" id="lpDots">${Array.from({ length: (rec.n || Math.max(4, pin.length)) }, (_, i) => `<i class="${i < pin.length ? "on" : ""}"></i>`).join("")}</div>
+      <div class="keypad" id="lpPad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-k="${n}">${n}</button>`).join("")}<button data-k="del" aria-label="Hapus angka">⌫</button><button data-k="0">0</button>${rec.n ? "<span></span>" : `<button data-k="ok" class="ok">Masuk</button>`}</div>
+      ${Object.values(KARY).some(x => x.aktif !== false) ? `<button class="btn ghost" id="lpGanti">Bukan ${esc(nama)}? Ganti nama</button>` : ""}
       <div class="small muted" style="text-align:center">${id === "pemilik" ? `<button class="btn ghost" id="lpLupa">Lupa PIN? Pakai kode pemulihan</button>` : "Lupa PIN? Minta pemilik mengatur ulang PIN-mu."}</div>`;
     const lu = $("#lpLupa"); if (lu) lu.onclick = loginPulih;
-    $("#lpGanti").onclick = loginPilih;
+    const lg = $("#lpGanti"); if (lg) lg.onclick = () => loginPilih(true);
     $("#lpPad").onclick = e => { const b = e.target.closest("[data-k]"); if (b) tekan(b.dataset.k); };
   };
+  const kunciPesan = () => `Terlalu banyak salah. Coba lagi dalam ${Math.max(1, Math.ceil((pinKunciSampai - Date.now()) / 1000))} detik.`;
   const salah = () => {
     pinSalah++; pin = "";
-    if (pinSalah >= 5) { pinKunciSampai = Date.now() + 30000; pinSalah = 0; }
-    draw(pinKunciSampai > Date.now() ? "Terlalu banyak salah. Tunggu 30 detik." : "PIN salah, coba lagi");
+    if (pinSalah >= 5) { pinKunciSampai = Date.now() + 30000; pinSalah = 0; setTimeout(() => { if (!$("#login").hidden && $("#lpDots") && pinKunciSampai <= Date.now()) { pin = ""; draw(); } }, 30200); }
+    draw(pinKunciSampai > Date.now() ? kunciPesan() : `PIN salah. Sisa ${5 - pinSalah} percobaan.`);
     const d = $("#lpDots"); if (d) { d.classList.add("shake"); }
   };
   const cek = async (paksa) => {
-    if (sibuk || pin.length < 4) { if (paksa && pin.length) salah(); return; }
+    const n = rec.n || 0;
+    if (sibuk || pin.length < 4 || (n && pin.length < n)) { if (paksa && pin.length) salah(); return; }
     sibuk = true; const h = await hashPin(pin, rec.s); sibuk = false;
-    if (h === rec.h) { pinSalah = 0; simpanSesi({ id, nama }); toast(`Halo, ${nama}`); return; }
-    if (paksa || pin.length >= 6) salah();
+    if (h === rec.h) { pinSalah = 0; try { localStorage.setItem("rentalps-terakhir", id); } catch (e) {} simpanSesi({ id, nama }); toast(`Halo, ${nama}`); return; }
+    if (paksa || n || pin.length >= 6) salah();
   };
   const tekan = k => {
-    if (pinKunciSampai > Date.now()) { draw("Terlalu banyak salah. Tunggu sebentar."); return; }
+    if (pinKunciSampai > Date.now()) { draw(kunciPesan()); return; }
     if (k === "del") pin = pin.slice(0, -1);
     else if (k === "ok") { cek(true); return; }
-    else if (pin.length < 6) pin += k;
+    else if (pin.length < (rec.n || 6)) pin += k;
     draw(); cek(false);
   };
   loginKey = e => { if ($("#login").hidden) return; if (/^\d$/.test(e.key)) tekan(e.key); else if (e.key === "Backspace") tekan("del"); else if (e.key === "Enter") tekan("ok"); };
