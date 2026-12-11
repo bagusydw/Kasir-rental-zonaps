@@ -1894,11 +1894,27 @@ const Store = {
   },
   newId(prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); },
 };
+/* Transaksi wajib akun yang sedang login (berlaku bila "Wajib login PIN" aktif) */
+const lokalKunci = () => { try { return localStorage.getItem("rentalps-kunci") === "1"; } catch (e) { return false; } };
+const terkunciLogin = () => !SESI && !!(CFG.kunciPin || (!loaded.config && lokalKunci()));
+function perluLogin(pesan) {
+  if (!terkunciLogin()) return false;
+  toast(pesan || "Masuk dulu dengan akunmu. Tanpa akun yang login, transaksi tidak bisa dilakukan.", 3500);
+  tampilLogin(); return true;
+}
+["set", "update", "del", "inc"].forEach(fn => {
+  const asli = Store[fn]; if (!asli) return;
+  Store[fn] = function (col, ...a) {
+    if (["meja", "transaksi", "keluar", "shift"].includes(col) && terkunciLogin()) { const e = new Error("belum login"); e.code = "belum_login"; return Promise.reject(e); }
+    return asli.call(this, col, ...a);
+  };
+});
 async function aman(fn, pesan = "Gagal menyimpan. Periksa koneksi lalu coba lagi.") {
   try { return await fn(); }
   catch (e) {
     console.warn(e);
-    if (e && e.code === "invalid_argument") toast("Akunmu belum punya izin mengubah data. Minta pemilik membagikan sebagai Contributor.", 4500);
+    if (e && e.code === "belum_login") toast("Belum ada akun yang login. Masuk dulu, lalu ulangi.", 3500);
+    else if (e && e.code === "invalid_argument") toast("Akunmu belum punya izin mengubah data. Minta pemilik membagikan sebagai Contributor.", 4500);
     else if (e && e.code === "quota_exceeded") toast("Penyimpanan penuh. Hapus transaksi lama di Laporan.", 4500);
     else toast(pesan, 3500);
     throw e;
@@ -1973,6 +1989,7 @@ function renderShiftBar() {
 }
 $("#shiftBar").onclick = e => { if (e.target.closest("#shiftBuka")) bukaShift(); const t = e.target.closest("#shiftTutup"); if (t) { const sh = shiftBuka(); if (sh) tutupShift(sh.id); } const l = e.target.closest("#shiftLap"); if (l) { const sh = shiftBuka(); if (sh) shiftSementara(sh.id); } const pd = e.target.closest("#shiftPindah"); if (pd) { const sh = shiftBuka(); if (sh) tutupShift(sh.id, true); } };
 async function bukaShift(modalAwal) {
+  if (perluLogin("Buka shift butuh akun yang sedang login. Masuk dulu dengan nama dan PIN-mu.")) return;
   if (shiftBuka()) { toast("Shift sudah terbuka. Tutup dulu sebelum membuka yang baru."); return; }
   sheet(`<h2>Buka shift</h2><div class="muted small">Kasir: <b style="color:var(--fg)">${esc(namaSaya() || "Pemilik")}</b></div>
     <label class="form" style="gap:6px"><span class="label">Uang awal di laci (modal kas)</span><input class="field num" id="shModal" type="number" inputmode="numeric" min="0" placeholder="0" value="${modalAwal ?? ""}"></label>
@@ -1987,6 +2004,7 @@ async function bukaShift(modalAwal) {
     });
 }
 async function tutupShift(id, pindah) {
+  if (perluLogin()) return;
   const sh = SHIFT[id]; if (!sh) return;
   sheet(`<h2>Tutup shift</h2><div class="empty">Menghitung…</div>`);
   let trx = [], kel = [];
@@ -2110,6 +2128,7 @@ function tickMeja() {
 $("#mejaGrid").addEventListener("click", e => { const b = e.target.closest("[data-meja]"); if (b) bukaMeja(b.dataset.meja); });
 
 function bukaMeja(id) {
+  if (perluLogin()) return;
   const m = MEJA[id]; if (!m) return;
   if (m.status !== "main") {
     let paket = 0;
@@ -2255,6 +2274,7 @@ function bayarSebagian(id) {
 
 const METODE = { tunai: "Tunai", qris: "QRIS", transfer: "Transfer", online: "Aplikasi online" };
 function formBayar(total, judul, onOk, opt) {
+  if (perluLogin()) return;
   let metode = "tunai", statis = false, diterimaDraft = "", pelNama = (opt && opt.nama) || "", pelHp = "", cetak = (opt && opt.cetak !== undefined) ? opt.cetak : !!CFG.notaOtomatis;
   const pelBaru = () => { const n = pelNama.trim(); return !!n && !Object.values(PEL).some(x => norm(x.nama) === norm(n)); };
   const draw = () => { const c = document.querySelector("#bPel"); if (c) { pelNama = c.value; const h = document.querySelector("#bHp"); if (h) pelHp = h.value; } const cc = document.querySelector("#bCetak"); if (cc) cetak = cc.checked; return sheet(`
@@ -2617,6 +2637,7 @@ $("#cari").oninput = () => renderKasir();
 $("#cari").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); prosesTeks($("#cari").value); } };
 
 function tambahCart(pid, qty, diam) {
+  if (perluLogin()) return;
   const p = PROD[pid]; if (!p) return;
   const stok = Number(p.stok) || 0, now = cart[pid] || 0;
   if (now + qty > stok) { toast(`Stok ${p.nama} tinggal ${stok}`); if (stok - now <= 0) return; qty = stok - now; }
@@ -3626,6 +3647,7 @@ function detailTrx(id) {
     });
 }
 function formKeluar(id) {
+  if (perluLogin()) return;
   const lama = id ? LAP.keluar[id] : null;
   const k = lama || { tanggal: dayKey(), kategori: "bahan", ket: "", jumlah: "" };
   const bolehUbah = !lama || isPemilik() || (lama.oleh && lama.oleh === MYID && lama.tanggal === hariIni);
@@ -3797,8 +3819,9 @@ function simpanSesi(x, diam) {
 }
 function terapkanPeran() {
   const lama = PERAN, pr = $("#peran");
-  if (CFG.kunciPin) {
-    if (!(loaded.config && loaded.karyawan)) { PERAN = "karyawan"; }
+  if (loaded.config) { try { localStorage.setItem("rentalps-kunci", CFG.kunciPin ? "1" : "0"); } catch (e) {} }
+  if (CFG.kunciPin || (!loaded.config && lokalKunci())) {
+    if (!(loaded.config && loaded.karyawan)) { PERAN = "karyawan"; if (!SESI) tampilLogin(); }
     else {
       const valid = SESI && (SESI.id === "pemilik" ? !!CFG.pinPemilik : (KARY[SESI.id] && KARY[SESI.id].aktif !== false));
       if (!valid) { if (SESI) simpanSesi(null, true); PERAN = "karyawan"; tampilLogin(); }
