@@ -2057,8 +2057,14 @@ const SERAH_KEY = "rentalps-serah";
 function serahSimpan(x) { try { localStorage.setItem(SERAH_KEY, JSON.stringify({ ...x, t: Date.now() })); } catch (e) {} }
 function serahAmbil() { try { const x = JSON.parse(localStorage.getItem(SERAH_KEY) || "null"); if (x && Date.now() - x.t < 12 * 3600e3) return x; localStorage.removeItem(SERAH_KEY); } catch (e) {} return null; }
 function serahHapus() { try { localStorage.removeItem(SERAH_KEY); } catch (e) {} }
+function shiftBeda(o) {
+  sheet(`<h2>Shift ${esc(o.kasir)} masih terbuka</h2><div class="muted small">Sekarang yang bertugas ${esc(SESI.nama)}. Supaya transaksi tercatat atas namamu, tutup shift ${esc(o.kasir)} dulu (hitung uang di laci), lalu buka shift barumu.</div>
+    <button class="btn primary block" id="sbTutup">Tutup shift ${esc(o.kasir)} dan lanjut</button><button class="btn ghost block" data-close>Nanti</button>`, el => { el.querySelector("#sbTutup").onclick = () => { tutup(); tutupShift(o.id); }; });
+}
 async function serahBukaShift() {
-  const x = serahAmbil(); if (!x || !SESI || !CFG.kunciPin) return;
+  if (!SESI || !CFG.kunciPin) return;
+  const x = serahAmbil();
+  if (!x) { const o = shiftBuka(); if (o && o.kasirId && o.kasirId !== SESI.id) shiftBeda(o); return; }
   serahHapus(); if (shiftBuka()) return;
   try { await aman(() => Store.set("shift", Store.newId("sh"), { kasir: SESI.nama, kasirId: SESI.id, buka: Date.now(), tanggal: dayKey(), modal: x.modal, status: "buka", tutup: 0 })); toast(`Shift ${SESI.nama} dibuka otomatis. Modal ${rp(x.modal)} dari ${x.dari}.`); } catch (e) {}
 }
@@ -3880,7 +3886,7 @@ function loginPin(id) {
     $("#loginStep").innerHTML = `<div style="text-align:center"><b>${esc(nama)}</b><div class="small muted">${esc(pesan || "Masukkan PIN")}</div></div>
       <div class="dots" id="lpDots">${Array.from({ length: (rec.n || Math.max(4, pin.length)) }, (_, i) => `<i class="${i < pin.length ? "on" : ""}"></i>`).join("")}</div>
       <div class="keypad" id="lpPad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-k="${n}">${n}</button>`).join("")}<button data-k="del" aria-label="Hapus angka">⌫</button><button data-k="0">0</button>${rec.n ? "<span></span>" : `<button data-k="ok" class="ok">Masuk</button>`}</div>
-      ${Object.values(KARY).some(x => x.aktif !== false) ? `<button class="btn ghost" id="lpGanti">Bukan ${esc(nama)}? Ganti nama</button>` : ""}
+      <button class="btn ghost" id="lpGanti">Bukan ${esc(nama)}? Ganti nama</button>
       <div class="small muted" style="text-align:center">${id === "pemilik" ? `<button class="btn ghost" id="lpLupa">Lupa PIN? Pakai kode pemulihan</button>` : "Lupa PIN? Minta pemilik mengatur ulang PIN-mu."}</div>`;
     const lu = $("#lpLupa"); if (lu) lu.onclick = loginPulih;
     const lg = $("#lpGanti"); if (lg) lg.onclick = () => loginPilih(true);
