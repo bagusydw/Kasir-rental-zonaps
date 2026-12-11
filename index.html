@@ -308,7 +308,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
 
   <!-- LAPORAN -->
   <section class="view" id="v-laporan" hidden>
-    <div class="spread"><h2>Laporan</h2><button class="btn primary" id="addKeluar" hidden>+ Pengeluaran</button></div>
+    <div class="spread"><h2>Laporan</h2><div class="row" style="flex-wrap:nowrap;gap:8px"><button class="btn" id="addTrx" hidden>+ Transaksi susulan</button><button class="btn primary" id="addKeluar" hidden>+ Pengeluaran</button></div></div>
     <div class="chips" id="periodeChips"></div>
     <div class="row" id="periodeNav" style="flex-wrap:nowrap">
       <button class="icon-btn" id="prevP" aria-label="Periode sebelumnya"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -3425,6 +3425,68 @@ $("#periodeChips").onclick = e => { const b = e.target.closest("[data-per]"); if
 $("#dariTgl").onchange = e => { custom.a = e.target.value || custom.a; muatLaporan(); };
 $("#sampaiTgl").onchange = e => { custom.b = e.target.value || custom.b; muatLaporan(); };
 $("#addKeluar").onclick = () => formKeluar(null);
+$("#addTrx").onclick = () => formTrxSusulan();
+/* Transaksi susulan: catat transaksi yang sudah terjadi tapi belum masuk aplikasi, dengan tanggal dan jam bebas (pemilik saja) */
+function formTrxSusulan() {
+  if (!isPemilik() || perluLogin()) return;
+  const staf = [["", "Pemilik"], ...Object.entries(KARY).filter(([, x]) => x.aktif !== false).map(([id, x]) => [id, x.nama])];
+  const opMeja = mejaUrut().map(([id, m]) => `<option value="${esc(id)}">${esc(m.nama)}</option>`).join("");
+  const opProd = prodList().map(([id, p]) => `<option value="${esc(id)}">${esc(p.nama)} · ${rp(p.harga)}</option>`).join("");
+  let baris = [];
+  sheet(`<h2>Transaksi susulan</h2>
+    <div class="small muted">Untuk transaksi yang sudah terjadi tapi belum masuk aplikasi, misalnya dicatat di kertas. Tanggal dan jamnya bisa kamu atur sendiri.</div>
+    <div class="form">
+      <div class="two"><label>Tanggal<input class="field" id="sTgl" type="date" value="${dayKey()}" max="${dayKey()}"></label><label>Jam<input class="field" id="sJam" type="time" value="07:00"></label></div>
+      <label>Atas nama kasir<select class="field" id="sKasir">${staf.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("")}</select></label>
+      <div class="label">Sewa main (boleh dikosongkan)</div>
+      <div class="two"><label>Meja<select class="field" id="sMeja"><option value="">Tanpa meja</option>${opMeja}</select></label><label>Lama main (menit)<input class="field num" id="sMenit" type="number" min="0" inputmode="numeric"></label></div>
+      <label>Biaya sewa (Rp)<input class="field num" id="sSewa" type="number" min="0" step="500" inputmode="numeric"></label>
+      <div class="label">Barang (boleh dikosongkan)</div>
+      <div id="sBaris"></div>
+      <div class="row" style="flex-wrap:nowrap"><select class="field" id="sProd" style="flex:1;min-width:0"><option value="">Pilih barang…</option>${opProd}</select><input class="field num" id="sQty" type="number" min="1" value="1" inputmode="numeric" style="width:64px"><button class="btn" type="button" id="sTambah">Tambah</button></div>
+      <div class="list" style="padding:4px 14px"><div class="totline grand"><span>Total</span><span class="num" id="sTotal">Rp 0</span></div></div>
+      <label>Dibayar dengan<select class="field" id="sMetode"><option value="tunai">Tunai</option><option value="qris">QRIS</option><option value="transfer">Transfer</option></select></label>
+      <label class="toggle"><input type="checkbox" id="sStok" checked><span><b>Kurangi stok barang</b><br><span class="small muted">Matikan kalau stoknya sudah kamu sesuaikan sendiri.</span></span></label>
+      <label>Catatan (opsional)<input class="field" id="sCat" placeholder="mis. dari buku catatan shift pagi"></label>
+      <button class="btn primary block" id="sOk">Simpan transaksi</button><button class="btn ghost block" data-close>Batal</button>
+    </div>`, el => {
+      const sewa = () => Math.max(0, Math.round(Number(el.querySelector("#sSewa").value) || 0));
+      const hitung = () => baris.reduce((a, b) => a + b.harga * b.qty, 0) + sewa();
+      const gambar = () => {
+        el.querySelector("#sBaris").innerHTML = baris.length ? `<div class="list">${baris.map((b, i) => `<div class="li"><div class="grow"><div class="t1">${b.qty}× ${esc(b.nama)}</div><div class="t2 num">${rp(b.harga * b.qty)}</div></div><button class="btn ghost" type="button" data-hapus="${i}">Hapus</button></div>`).join("")}</div>` : "";
+        el.querySelector("#sTotal").textContent = rp(hitung());
+      };
+      el.querySelector("#sSewa").oninput = gambar;
+      el.querySelector("#sBaris").onclick = e => { const b = e.target.closest("[data-hapus]"); if (b) { baris.splice(+b.dataset.hapus, 1); gambar(); } };
+      el.querySelector("#sTambah").onclick = () => {
+        const pid = el.querySelector("#sProd").value, q = Math.max(1, Math.round(Number(el.querySelector("#sQty").value) || 1)), p = PROD[pid];
+        if (!p) { toast("Pilih barangnya dulu."); return; }
+        const ada = baris.find(b => b.pid === pid); if (ada) ada.qty += q; else baris.push({ pid, nama: p.nama, kategori: p.kategori, harga: Number(p.harga) || 0, hargaBeli: Number(p.hargaBeli) || 0, qty: q });
+        el.querySelector("#sProd").value = ""; el.querySelector("#sQty").value = "1"; gambar();
+      };
+      gambar();
+      el.querySelector("#sOk").onclick = async ev => {
+        const tgl = el.querySelector("#sTgl").value, jm = el.querySelector("#sJam").value || "12:00", total = hitung();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl)) { toast("Isi tanggalnya."); return; }
+        const waktu = new Date(`${tgl}T${jm}:00`).getTime();
+        if (isNaN(waktu)) { toast("Tanggal atau jam tidak valid."); return; }
+        if (waktu > Date.now() + 60000) { toast("Tanggal dan jam tidak boleh di masa depan."); return; }
+        if (total <= 0) { toast("Isi biaya sewa atau tambahkan barang dulu."); return; }
+        const kid = el.querySelector("#sKasir").value, knm = (staf.find(x => x[0] === kid) || [, "Pemilik"])[1], mid = el.querySelector("#sMeja").value, menit = Math.max(0, Math.round(Number(el.querySelector("#sMenit").value) || 0));
+        const items = baris.map(b => itemTrx(b)), totalItem = baris.reduce((a, b) => a + b.harga * b.qty, 0);
+        const trx = { tanggal: tgl, waktu, sumber: mid && MEJA[mid] ? MEJA[mid].nama : "Langsung", mejaId: mid || "", menit, paketMenit: 0, biayaMain: sewa(),
+          items, totalItem, total, diterima: total, metode: el.querySelector("#sMetode").value, oleh: MYID, kasir: knm, kasirId: kid ? kid : "pemilik", pelanggan: "", pelangganId: "",
+          susulan: true, dicatat: Date.now(), dicatatOleh: namaSaya() || "Pemilik", catatan: el.querySelector("#sCat").value.trim() };
+        ev.target.disabled = true;
+        try {
+          await aman(() => Store.set("transaksi", Store.newId("t"), trx));
+          if (el.querySelector("#sStok").checked) for (const b of baris) await ubahStok(b.pid, -b.qty).catch(() => {});
+          if (tgl !== dayKey()) await hitungRekap(tgl);
+          tutup(); toast(`Transaksi ${rp(total)} tercatat pada ${tgl.split("-").reverse().join("/")} ${jm}`, 3500); muatLaporan();
+        } catch (e) { ev.target.disabled = false; }
+      };
+    });
+}
 
 function agregat(list) {
   const r = rekapKosong();
@@ -3504,7 +3566,7 @@ function renderLaporan() {
   $("#periodeNav").hidden = !penuh; $("#periodeChips").hidden = false;
   if (!penuh) $("#periodeChips").innerHTML = `<div class="notice" style="width:100%">Kamu masuk sebagai <b>${esc(namaSaya() || "karyawan")}</b> (karyawan), jadi hanya laporan hari ini yang tampil. Laporan harian, mingguan, bulanan, tahunan, dan pilih tanggal hanya untuk Pemilik. Ketuk nama di pojok kanan atas, pilih <b>Ganti kasir / keluar</b>, lalu masuk sebagai Pemilik.</div>`;
   $("#customRange").hidden = !penuh || periode !== "custom";
-  $("#addKeluar").hidden = !izin("izinKeluar");
+  $("#addKeluar").hidden = !izin("izinKeluar"); $("#addTrx").hidden = !isPemilik();
   if (penuh) {
     $("#periodeChips").innerHTML = [["hari", "Harian"], ["minggu", "Mingguan"], ["bulan", "Bulanan"], ["tahun", "Tahunan"], ["custom", "Pilih tanggal"]]
       .map(([k, l]) => `<button class="chip" data-per="${k}" aria-pressed="${periode === k}">${l}</button>`).join("");
@@ -3826,7 +3888,8 @@ function detailTrx(id) {
   sheet(`
     <h2>${esc(t.sumber)}</h2><div class="muted small">${jam(t.waktu)} · ${esc(t.tanggal)}<span id="kasirNm"></span>${t.pelanggan ? ` · ${esc(t.pelanggan)}` : ""}${t.noPesanan ? ` · #${esc(t.noPesanan)}` : ""}</div>
     <div class="list" style="padding:4px 14px">
-      ${t.menit ? `<div class="totline"><span>Main ${durasiPendek(t.menit)}</span><span class="num">${rp(t.biayaMain)}</span></div>` : ""}
+      ${t.susulan ? `<div class="totline small muted"><span>Dicatat susulan oleh ${esc(t.dicatatOleh || "pemilik")}</span><span class="num">${jam(t.dicatat || t.waktu)}</span></div>` : ""}
+      ${(t.menit || t.biayaMain) ? `<div class="totline"><span>Main ${durasiPendek(t.menit || 0)}</span><span class="num">${rp(t.biayaMain)}</span></div>` : ""}
       ${(t.items || []).map(i => `<div class="totline"><span>${i.qty}× ${esc(i.nama)}</span><span class="num">${rp(i.harga * i.qty)}</span></div>`).join("")}
       <div class="totline grand"><span>Total</span><span class="num">${rp(t.total)}</span></div>
       ${t.komisi ? `<div class="totline small muted"><span>Komisi aplikasi</span><span class="num">− ${rp(t.komisi)}</span></div>` : ""}
