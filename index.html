@@ -335,6 +335,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <h2>Pengaturan</h2>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
+    <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
     <button class="btn primary block" id="pasangBtn" hidden>Pasang aplikasi di layar utama</button>
     <div class="list" style="padding:16px">
       <div class="form">
@@ -2760,7 +2761,7 @@ function catatOnline() {
 const ANGKA = { nol:0, satu:1, sebuah:1, sebiji:1, seporsi:1, segelas:1, dua:2, tiga:3, empat:4, lima:5, enam:6, tujuh:7, delapan:8, sembilan:9, sepuluh:10, sebelas:11 };
 const SATUAN = new Set(["porsi","gelas","biji","buah","bungkus","botol","tusuk","pcs","cup","mangkok","piring","x","kali","yang","pesan","minta","tolong","ya","mas","mbak","nya"]);
 const toNum = w => /^\d+$/.test(w) ? parseInt(w, 10) : (w in ANGKA ? ANGKA[w] : null);
-function cariBarcode(kode) { kode = String(kode).trim(); if (!kode) return null; const e = Object.entries(PROD).find(([, p]) => p.barcode && String(p.barcode).trim() === kode); return e ? e[0] : null; }
+function cariBarcode(kode) { kode = normBar(kode); if (!kode) return null; const e = Object.entries(PROD).find(([, p]) => p.barcode && normBar(p.barcode) === kode); return e ? e[0] : null; }
 function cocokProduk(q) {
   const qt = norm(q).split(" ").filter(Boolean); if (!qt.length) return null;
   let best = null, bestScore = 0;
@@ -2831,6 +2832,117 @@ function hasilScan(kode) {
   if (tab === "stok") { if (!izin("izinProduk")) { if (pid) toast(`${PROD[pid].nama}: stok ${PROD[pid].stok}`); return; } if (pid) formProduk(pid); else formProduk(null, kode); return; }
   if (pid) tambahCart(pid, 1); else toast(`Barcode ${kode} belum terdaftar. Tambahkan di tab Stok.`, 3500);
 }
+/* ---------- Pembaca barcode bawaan (EAN-13, UPC-A, EAN-8) dan pembuat barcode ---------- */
+const EAN_L = ["0001101", "0011001", "0010011", "0111101", "0100011", "0110001", "0101111", "0111011", "0110111", "0001011"];
+const EAN_R = EAN_L.map(c => [...c].map(b => b === "1" ? "0" : "1").join(""));
+const EAN_G = EAN_R.map(c => [...c].reverse().join(""));
+const EAN_PAR = ["LLLLLL", "LLGLGG", "LLGGLG", "LLGGGL", "LGLLGG", "LGGLLG", "LGGGLL", "LGLGLG", "LGLGGL", "LGGLGL"];
+const bitsKeRuns = b => { const r = []; let n = 1; for (let i = 1; i < b.length; i++) { if (b[i] === b[i - 1]) n++; else { r.push(n); n = 1; } } r.push(n); return r; };
+const EAN_TAB = { L: EAN_L.map(bitsKeRuns), G: EAN_G.map(bitsKeRuns), R: EAN_R.map(bitsKeRuns) };
+function eanCek13(k) { let j = 0; for (let i = 0; i < 12; i++) j += (+k[i]) * (i % 2 ? 3 : 1); return (10 - j % 10) % 10 === +k[12]; }
+function eanCek8(k) { let j = 0; for (let i = 0; i < 7; i++) j += (+k[i]) * (i % 2 ? 1 : 3); return (10 - j % 10) % 10 === +k[7]; }
+const eanAkhir13 = b12 => { let j = 0; for (let i = 0; i < 12; i++) j += (+b12[i]) * (i % 2 ? 3 : 1); return (10 - j % 10) % 10; };
+function eanCocok(r, p, u, jenis) {
+  const t = r[p] + r[p + 1] + r[p + 2] + r[p + 3];
+  if (Math.abs(t - 7 * u) > 2.2 * u) return null;
+  const sk = t / 7; let best = null;
+  for (const jn of jenis) {
+    const tab = EAN_TAB[jn];
+    for (let d = 0; d < 10; d++) {
+      const q = tab[d]; let e = 0;
+      for (let k = 0; k < 4; k++) { const x = r[p + k] / sk - q[k]; e += x * x; }
+      if (!best || e < best.e) best = { d, jn, e };
+    }
+  }
+  return best && best.e < 0.9 ? best : null;
+}
+function eanDariRuns(r, i, panjang) {
+  const total = panjang === 13 ? 59 : 43, sisi = panjang === 13 ? 6 : 4;
+  if (i + total > r.length) return null;
+  const u = (r[i] + r[i + 1] + r[i + 2]) / 3; if (u < 1) return null;
+  for (let k = 0; k < 3; k++) if (Math.abs(r[i + k] - u) > u * 0.55) return null;
+  let p = i + 3, par = "", ds = [];
+  for (let k = 0; k < sisi; k++) { const m = eanCocok(r, p, u, panjang === 13 ? ["L", "G"] : ["L"]); if (!m) return null; ds.push(m.d); par += m.jn; p += 4; }
+  for (let k = 0; k < 5; k++) if (Math.abs(r[p + k] - u) > u * 0.65) return null;
+  p += 5;
+  const kn = [];
+  for (let k = 0; k < sisi; k++) { const m = eanCocok(r, p, u, ["R"]); if (!m) return null; kn.push(m.d); p += 4; }
+  for (let k = 0; k < 3; k++) if (Math.abs(r[p + k] - u) > u * 0.65) return null;
+  if (panjang === 13) { const f = EAN_PAR.indexOf(par); if (f < 0) return null; const k = String(f) + ds.join("") + kn.join(""); if (!eanCek13(k)) return null; return k[0] === "0" ? k.slice(1) : k; }
+  const k = ds.join("") + kn.join(""); return eanCek8(k) ? k : null;
+}
+/* runs: lebar berurutan, hitam = ganjil/genap sesuai c0 (1 = run pertama hitam) */
+function eanCariRuns(runs, c0) {
+  const n = runs.length;
+  for (const arah of [0, 1]) {
+    const r = arah ? runs.slice().reverse() : runs, c = arah ? (c0 ^ ((n - 1) & 1)) : c0;
+    for (let i = (c ? 0 : 1); i + 43 <= n; i += 2) {
+      if (i > 0) { const u0 = (r[i] + r[i + 1] + r[i + 2]) / 3; if (r[i - 1] < u0 * 3) continue; }
+      for (const pj of [13, 8]) { const k = eanDariRuns(r, i, pj); if (k) return k; }
+    }
+  }
+  return null;
+}
+function eanBaris(g) {
+  const n = g.length; if (n < 60) return null;
+  const W = Math.max(12, (n / 14) | 0), cs = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) cs[i + 1] = cs[i] + g[i];
+  const runs = []; let cur = -1, len = 0, c0 = 0;
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - W), b = Math.min(n, i + W + 1), m = (cs[b] - cs[a]) / (b - a);
+    const hitam = g[i] < m - 10 ? 1 : 0;
+    if (hitam === cur) len++; else { if (cur >= 0) runs.push(len); else c0 = hitam; cur = hitam; len = 1; }
+  }
+  runs.push(len);
+  return eanCariRuns(runs, c0);
+}
+/* data = RGBA; mengembalikan {kode, n} atau null */
+function bacaGambarBarcode(data, w, h) {
+  const hit = {}, catat = k => { if (k) hit[k] = (hit[k] || 0) + 1; };
+  const abu = (x, y) => { const i = (y * w + x) * 4; return (data[i] * 299 + data[i + 1] * 587 + data[i + 2] * 114) / 1000; };
+  const gh = new Float32Array(w), gv = new Float32Array(h);
+  const NB = 64, NK = 32;
+  for (let j = 0; j < NB; j++) { const y = Math.min(h - 1, Math.round(h * (0.04 + 0.92 * j / (NB - 1)))); for (let x = 0; x < w; x++) gh[x] = abu(x, y); catat(eanBaris(gh)); }
+  for (let j = 0; j < NK; j++) { const x = Math.min(w - 1, Math.round(w * (0.04 + 0.92 * j / (NK - 1)))); for (let y = 0; y < h; y++) gv[y] = abu(x, y); catat(eanBaris(gv)); }
+  let best = null; for (const k in hit) if (!best || hit[k] > hit[best]) best = k;
+  return best ? { kode: best, n: hit[best] } : null;
+}
+function polaEAN13(k) {
+  if (k.length === 12) k = "0" + k;
+  const par = EAN_PAR[+k[0]]; let b = "101";
+  for (let i = 1; i <= 6; i++) b += (par[i - 1] === "L" ? EAN_L : EAN_G)[+k[i]];
+  b += "01010"; for (let i = 7; i <= 12; i++) b += EAN_R[+k[i]]; return b + "101";
+}
+const barBersih = k => String(k || "").replace(/\D/g, "");
+const barValid13 = k => { k = barBersih(k); if (k.length === 12) k = "0" + k; return k.length === 13 && eanCek13(k) ? k : ""; };
+const normBar = k => { const d = String(k == null ? "" : k).trim(); if (!/^\d+$/.test(d)) return d; return d.length === 13 && d[0] === "0" ? d.slice(1) : d; };
+
+function svgBarcode(k) {
+  const b = polaEAN13(k), m = 2, ql = 11 * m, W = b.length * m + 2 * ql, H = 96; let r = "";
+  for (let i = 0; i < b.length; i++) if (b[i] === "1") { const g = i < 3 || (i >= 45 && i < 50) || i >= 92; r += `<rect x="${ql + i * m}" y="4" width="${m}" height="${g ? H - 4 : H - 16}" fill="#000"/>`; }
+  const t = (x, a) => `<text x="${x}" y="${H + 10}" font-family="monospace" font-size="13" text-anchor="middle" fill="#000">${a}</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H + 16}" style="width:260px;max-width:100%;height:auto"><rect width="${W}" height="${H + 16}" fill="#fff"/>${r}${t(ql - 7, k[0])}${t(ql + 24 * m, k.slice(1, 7))}${t(ql + 71 * m, k.slice(7))}</svg>`;
+}
+function simpanBlob(blob, nama) {
+  if (DL) { DL.save({ filename: nama, data: blob }).then(() => toast("Label tersimpan. Cetak dari galeri atau aplikasi printer."), err => { if (!err || err.code !== "declined") toast("Gagal menyimpan label."); }); return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = nama; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); toast("Label tersimpan di folder Download.");
+}
+function simpanLabel(nama, harga, k) {
+  const b = polaEAN13(k), m = 4, W = Math.max(b.length * m + 44 * m / 2, 520), H = 340, c = document.createElement("canvas"); c.width = W; c.height = H;
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#000"; g.textAlign = "center";
+  g.font = "bold 28px sans-serif"; let nm = nama; while (g.measureText(nm).width > W - 30 && nm.length > 3) nm = nm.slice(0, -2) + "…";
+  g.fillText(nm, W / 2, 40);
+  const x0 = Math.round((W - b.length * m) / 2);
+  for (let i = 0; i < b.length; i++) if (b[i] === "1") { const gd = i < 3 || (i >= 45 && i < 50) || i >= 92; g.fillRect(x0 + i * m, 56, m, gd ? 196 : 176); }
+  g.font = "26px monospace"; g.fillText(k[0], x0 - 20, 250); g.fillText(k.slice(1, 7), x0 + 24 * m, 250); g.fillText(k.slice(7), x0 + 71 * m, 250);
+  if (harga) { g.font = "bold 32px sans-serif"; g.fillText(rp(harga), W / 2, 308); }
+  c.toBlob(bl => simpanBlob(bl, "label-" + k + ".png"), "image/png");
+}
+function kodeOtomatis() {
+  let max = 0; for (const p of Object.values(PROD)) { const k = normBar(p.barcode); if (/^200\d{9}$/.test(k.slice(0, 12)) && k.length === 13) max = Math.max(max, +k.slice(3, 12)); }
+  const body = "200" + String(max + 1).padStart(9, "0"); return body + eanAkhir13(body);
+}
 const SCAN = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem("rentalps-scan") || "{}"); } catch (e) {} return { live: o.live !== false, bunyi: o.bunyi !== false, beruntun: !!o.beruntun }; })();
 const simpanScan = () => { try { localStorage.setItem("rentalps-scan", JSON.stringify(SCAN)); } catch (e) {} };
 function bunyiScan() {
@@ -2839,12 +2951,12 @@ function bunyiScan() {
 }
 /* Scan langsung dengan kamera. true = ditangani (terbuka atau izin ditolak), false = pakai cara foto */
 async function scanKamera(onKode, opsi = {}) {
-  if (!SCAN.live || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !("BarcodeDetector" in window)) return false;
+  if (!SCAN.live || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return false;
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false }); }
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 } }, audio: false }); }
   catch (e) { if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) { toast("Izin kamera ditolak. Izinkan kamera untuk aplikasi ini di pengaturan HP, atau matikan scan langsung di Pengaturan.", 5000); return true; } return false; }
-  let formats; try { const ada = await window.BarcodeDetector.getSupportedFormats(); formats = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "code_93", "codabar", "itf", "qr_code"].filter(f => ada.includes(f)); } catch (e) {}
-  const det = new window.BarcodeDetector(formats && formats.length ? { formats } : undefined);
+  let det = null;
+  if ("BarcodeDetector" in window) { try { let formats; try { const ada = await window.BarcodeDetector.getSupportedFormats(); formats = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "code_93", "codabar", "itf", "qr_code"].filter(f => ada.includes(f)); } catch (e) {} det = new window.BarcodeDetector(formats && formats.length ? { formats } : undefined); } catch (e) { det = null; } }
   const box = document.createElement("div"); box.id = "scanLive";
   box.style.cssText = "position:fixed;inset:0;z-index:90;background:#000;display:flex;flex-direction:column;color:#fff";
   box.innerHTML = `<video playsinline muted autoplay style="flex:1;min-height:0;width:100%;object-fit:cover"></video>
@@ -2855,38 +2967,48 @@ async function scanKamera(onKode, opsi = {}) {
   const video = box.querySelector("video"); video.srcObject = stream; try { await video.play(); } catch (e) {}
   let jalan = true, terakhir = "", tTerakhir = 0, senter = false;
   const trk = stream.getVideoTracks()[0], cap = trk && trk.getCapabilities ? trk.getCapabilities() : {};
+  try { trk.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {}); } catch (e) {}
   if (cap.torch) { const sb = box.querySelector("#scSenter"); sb.hidden = false; sb.onclick = async () => { senter = !senter; try { await trk.applyConstraints({ advanced: [{ torch: senter }] }); } catch (e) { senter = false; } }; }
   const selesai = () => { jalan = false; document.removeEventListener("keydown", esc); try { stream.getTracks().forEach(t => t.stop()); } catch (e) {} box.remove(); };
   const esc = e => { if (e.key === "Escape") selesai(); };
   document.addEventListener("keydown", esc);
   box.querySelector("#scTutup").onclick = selesai;
+  const cv = document.createElement("canvas"), cx = cv.getContext("2d", { willReadFrequently: true });
+  let kandidat = "";
+  const bacaSendiri = () => {
+    const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !vh) return null;
+    const sk = Math.min(1, 1280 / Math.max(vw, vh)); cv.width = Math.round(vw * sk); cv.height = Math.round(vh * sk);
+    cx.drawImage(video, 0, 0, cv.width, cv.height);
+    return bacaGambarBarcode(cx.getImageData(0, 0, cv.width, cv.height).data, cv.width, cv.height);
+  };
   const loop = async () => {
     if (!jalan) return;
     try {
       if (video.readyState >= 2) {
-        const r = await det.detect(video);
-        if (jalan && r.length) {
-          const k = r[0].rawValue, t = Date.now();
-          if (k && (k !== terakhir || t - tTerakhir > 2500)) {
-            terakhir = k; tTerakhir = t; bunyiScan();
-            if (!opsi.terus) { selesai(); onKode(k); return; }
-            const h = box.querySelector("#scHasil"); if (h) h.textContent = "Terbaca: " + k; onKode(k);
-          }
+        let k = "";
+        if (det) { try { const r = await det.detect(video); if (r.length) k = r[0].rawValue; } catch (e) {} }
+        if (!k) { const h = bacaSendiri(); if (h) { if (h.n >= 2 || h.kode === kandidat) k = h.kode; else kandidat = h.kode; } else kandidat = ""; }
+        const t = Date.now();
+        if (jalan && k && (k !== terakhir || t - tTerakhir > 2500)) {
+          terakhir = k; tTerakhir = t; bunyiScan();
+          if (!opsi.terus) { selesai(); onKode(k); return; }
+          const h = box.querySelector("#scHasil"); if (h) h.textContent = "Terbaca: " + k; onKode(k);
         }
       }
     } catch (e) {}
-    if (jalan) setTimeout(loop, 140);
+    if (jalan) setTimeout(loop, 120);
   };
   loop(); return true;
 }
 async function bacaBarcodeFoto(file) {
-  if (!("BarcodeDetector" in window)) { toast("Perangkat ini belum bisa membaca barcode dari foto. Pakai scanner barcode atau ketik kodenya.", 4500); return null; }
   try {
-    const det = new window.BarcodeDetector();
     const bmp = await createImageBitmap(file);
-    const res = await det.detect(bmp);
-    if (!res.length) { toast("Barcode tidak terbaca. Foto lebih dekat dan terang."); return null; }
-    return res[0].rawValue;
+    if ("BarcodeDetector" in window) { try { const r = await new window.BarcodeDetector().detect(bmp); if (r.length) return r[0].rawValue; } catch (e) {} }
+    const sk = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * sk); c.height = Math.round(bmp.height * sk);
+    const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(bmp, 0, 0, c.width, c.height);
+    const h = bacaGambarBarcode(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+    if (h) return h.kode;
+    toast("Barcode tidak terbaca. Foto lebih dekat, lurus, dan terang."); return null;
   } catch (e) { toast("Gagal membaca foto barcode."); return null; }
 }
 $("#camBtn").onclick = async () => { if (await scanKamera(hasilScan, { terus: SCAN.beruntun && tab === "kasir" })) return; $("#camFile").click(); };
@@ -3193,11 +3315,25 @@ function formProduk(id, barcodeAwal = "") {
       </div>
       <div style="display:flex;flex-direction:column">
         <label>Barcode<span class="row" style="flex-wrap:nowrap"><input class="field" id="fBar" value="${esc(p.barcode || "")}" placeholder="scan / ketik"><button class="icon-btn" id="fCam" aria-label="Scan dari kamera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M11 8v8M14 8v8M17 8v8"/></svg></button></span></label>
+        <div class="row" style="margin-top:8px"><button class="btn" type="button" id="fBarAuto">Buat barcode otomatis</button></div>
+        <div id="fBarPrev" style="margin-top:8px"></div>
       </div>
       <button class="btn primary block" id="fSimpan">Simpan</button>
       <div class="row"><button class="btn ghost" style="flex:1" data-close>Batal</button>${id ? '<button class="btn danger" style="flex:1" id="fHapus">Hapus produk</button>' : ""}</div>
     </div>`, el => {
       el.querySelector("#fBar").onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
+      const bar = el.querySelector("#fBar"); let gantiBar = false;
+      const gambarBar = () => {
+        const pv = el.querySelector("#fBarPrev"), k = barValid13(bar.value);
+        if (!k) { pv.innerHTML = bar.value.trim() ? `<div class="small muted">Kode ini tidak bisa digambar sebagai label (bukan EAN-13 atau UPC-A yang valid), tapi tetap bisa dipakai untuk scan.</div>` : ""; return; }
+        pv.innerHTML = `<div style="background:#fff;border-radius:10px;padding:8px;text-align:center">${svgBarcode(k)}</div><button class="btn ghost block" type="button" id="fBarLabel" style="margin-top:8px">Simpan gambar label</button>`;
+        pv.querySelector("#fBarLabel").onclick = () => simpanLabel(el.querySelector("#fNama").value.trim() || "Produk", Number(el.querySelector("#fHarga").value) || 0, k);
+      };
+      bar.oninput = gambarBar; gambarBar();
+      el.querySelector("#fBarAuto").onclick = () => {
+        if (bar.value.trim() && !gantiBar) { gantiBar = true; toast("Barcode sudah terisi. Tekan sekali lagi untuk menggantinya dengan kode otomatis.", 3500); return; }
+        bar.value = kodeOtomatis(); gantiBar = false; gambarBar(); toast("Kode dibuat. Simpan gambar label lalu tempel di barang.", 3500);
+      };
       let foto = fotoOk(p.foto) ? p.foto : "";
       const gambarFoto = () => {
         const pv = el.querySelector("#fFotoPrev"); pv.textContent = "";
@@ -3216,9 +3352,9 @@ function formProduk(id, barcodeAwal = "") {
       const margin = () => { const b = Number(el.querySelector("#fBeli").value) || 0, j = Number(el.querySelector("#fHarga").value) || 0; el.querySelector("#fMargin").textContent = b && j ? `Untung per porsi ${rp(j - b)} (${Math.round((j - b) / j * 100)}% dari harga jual)` : "Isi harga beli supaya laporan bisa menghitung untung bersih."; };
       el.querySelector("#fBeli").oninput = margin; el.querySelector("#fHarga").oninput = margin; margin();
       el.querySelector("#fCam").onclick = async () => {
-        if (await scanKamera(k => { el.querySelector("#fBar").value = k; toast("Barcode terbaca: " + k); })) return;
+        if (await scanKamera(k => { el.querySelector("#fBar").value = k; el.querySelector("#fBar").dispatchEvent(new Event("input")); toast("Barcode terbaca: " + k); })) return;
         const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.setAttribute("capture", "environment");
-        inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const k = await bacaBarcodeFoto(f); if (k) el.querySelector("#fBar").value = k; };
+        inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const k = await bacaBarcodeFoto(f); if (k) { el.querySelector("#fBar").value = k; el.querySelector("#fBar").dispatchEvent(new Event("input")); } };
         inp.click();
       };
       el.querySelector("#fSimpan").onclick = async () => {
@@ -3365,7 +3501,8 @@ async function muatLaporan() {
 function bar(v, max, warna) { return `<div class="bar"><i style="width:${max ? Math.max(0, Math.round(v / max * 100)) : 0}%;background:${warna}"></i></div>`; }
 function renderLaporan() {
   const penuh = bolehPenuh();
-  $("#periodeChips").hidden = $("#periodeNav").hidden = !penuh;
+  $("#periodeNav").hidden = !penuh; $("#periodeChips").hidden = false;
+  if (!penuh) $("#periodeChips").innerHTML = `<div class="notice" style="width:100%">Kamu masuk sebagai <b>${esc(namaSaya() || "karyawan")}</b> (karyawan), jadi hanya laporan hari ini yang tampil. Laporan harian, mingguan, bulanan, tahunan, dan pilih tanggal hanya untuk Pemilik. Ketuk nama di pojok kanan atas, pilih <b>Ganti kasir / keluar</b>, lalu masuk sebagai Pemilik.</div>`;
   $("#customRange").hidden = !penuh || periode !== "custom";
   $("#addKeluar").hidden = !izin("izinKeluar");
   if (penuh) {
@@ -3886,7 +4023,8 @@ function terapkanPeran() {
   const lama = PERAN, pr = $("#peran");
   if (loaded.config) { try { localStorage.setItem("rentalps-kunci", CFG.kunciPin ? "1" : "0"); } catch (e) {} }
   if (CFG.kunciPin || (!loaded.config && lokalKunci())) {
-    if (!(loaded.config && loaded.karyawan)) { PERAN = "karyawan"; if (!SESI) tampilLogin(); }
+    if (!SESI) { PERAN = "karyawan"; tampilLogin(); }
+    else if (!(loaded.config && loaded.karyawan)) { PERAN = SESI.id === "pemilik" ? "pemilik" : "karyawan"; $("#login").hidden = true; }
     else {
       const valid = SESI && (SESI.id === "pemilik" ? !!CFG.pinPemilik : (KARY[SESI.id] && KARY[SESI.id].aktif !== false));
       if (!valid) { if (SESI) simpanSesi(null, true); PERAN = "karyawan"; tampilLogin(); }
@@ -4074,8 +4212,10 @@ function renderPengaturan(paksa) {
   if (!fokus || paksa) $("#onlineList").innerHTML = onlineList().map(onlineRow).join("");
   if (!fokus || paksa) { $("#nKertas").value = String(CFG.kertas || 58); { const f = String(CFG.footer || "").split("\n"); ["#nFooter1", "#nFooter2", "#nFooter3"].forEach((q, i) => { $(q).value = f[i] || ""; }); } $("#qrisKode").value = CFG.qrisData || ""; }
   $("#nOtomatis").checked = !!CFG.notaOtomatis; $("#prnInfo").textContent = infoPrinter(); hintFooter(); infoBackup();
+  { const hs = [...document.querySelectorAll("#aturPemilik h3")];
+    $("#aturIndeks").innerHTML = [["Usaha & tarif", "u"], ...hs.map((h, i) => [h.textContent.trim(), i]), ["Karyawan & PIN", "k"]].map(([l, k]) => `<button class="chip" data-ke="${k}">${esc(l)}</button>`).join(""); }
   $("#scLive").checked = SCAN.live; $("#scBeruntun").checked = SCAN.beruntun; $("#scBunyi").checked = SCAN.bunyi;
-  $("#scInfo").textContent = ("BarcodeDetector" in window) ? "Perangkat ini mendukung scan langsung dengan kamera." : "Perangkat ini belum mendukung scan langsung. Aplikasi memakai foto barcode, atau pakai scanner Bluetooth.";
+  $("#scInfo").textContent = ("BarcodeDetector" in window) ? "Scan langsung aktif: pembaca bawaan Chrome ditambah pembaca cadangan aplikasi." : "Scan langsung aktif memakai pembaca bawaan aplikasi.";
   $("#logoPrev").hidden = !CFG.logo; if (CFG.logo) $("#logoPrev").src = CFG.logo; $("#logoHapus").hidden = !CFG.logo;
   $("#temaWarna").innerHTML = Object.entries(TEMA).map(([k, w]) => `<button class="swatch" data-warna="${k}" aria-pressed="${(CFG.warna || "oranye") === k}" aria-label="${w[2]}" title="${w[2]}" style="background:${w[gelapAktif() ? 1 : 0]}"></button>`).join("");
   $("#temaMode").innerHTML = [["auto", "Otomatis"], ["terang", "Terang"], ["gelap", "Gelap"]].map(([k, l]) => `<button data-mode="${k}" aria-pressed="${(CFG.modeTema || "auto") === k}">${l}</button>`).join("");
@@ -4154,6 +4294,12 @@ $("#nSimpan").onclick = async () => {
 $("#nOtomatis").onchange = async e => { try { await simpanCfg({ notaOtomatis: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; } };
 function hintFooter() { const w = String($("#nKertas").value) === "80" ? 48 : 32; $("#nFooterHint").textContent = `Maksimal ${w} huruf per baris untuk kertas ${w === 48 ? 80 : 58} mm. Baris yang lebih panjang dipecah otomatis. Kosongkan baris yang tidak dipakai.`; }
 $("#nKertas").onchange = hintFooter;
+$("#aturIndeks").onclick = e => {
+  const b = e.target.closest("[data-ke]"); if (!b) return; const k = b.dataset.ke;
+  if (k === "k") { aturSub = "karyawan"; renderAtur(true); window.scrollTo(0, 0); return; }
+  if (k === "u") { window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  const h = document.querySelectorAll("#aturPemilik h3")[+k]; if (h) h.scrollIntoView({ behavior: "smooth", block: "start" });
+};
 $("#scLive").onchange = e => { SCAN.live = e.target.checked; simpanScan(); };
 $("#scBeruntun").onchange = e => { SCAN.beruntun = e.target.checked; simpanScan(); };
 $("#scBunyi").onchange = e => { SCAN.bunyi = e.target.checked; simpanScan(); };
