@@ -385,6 +385,16 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
       <div class="small" id="qrisStatus" style="margin-top:8px"></div>
     </div>
     <div class="list" style="padding:16px;margin-top:12px">
+      <h3>Scanner barcode</h3>
+      <div class="small muted" style="margin:6px 0 10px">Pengaturan ini berlaku di HP atau tablet ini saja.</div>
+      <label class="toggle"><input type="checkbox" id="scLive"><span><b>Scan langsung dengan kamera</b><br><span class="small muted">Kamera terbuka dan barcode terbaca otomatis. Kalau dimatikan, aplikasi memakai foto barcode.</span></span></label>
+      <label class="toggle"><input type="checkbox" id="scBeruntun"><span><b>Scan beruntun di Kasir</b><br><span class="small muted">Kamera tetap terbuka setelah barcode terbaca, jadi banyak barang bisa di-scan berurutan.</span></span></label>
+      <label class="toggle"><input type="checkbox" id="scBunyi"><span><b>Bunyi dan getar saat terbaca</b></span></label>
+      <button class="btn block" id="scTes" style="margin-top:8px">Tes scan kamera</button>
+      <div class="small muted" id="scInfo" style="margin-top:8px"></div>
+      <div class="small muted" style="margin-top:6px">Punya scanner barcode Bluetooth atau USB? Sambungkan ke HP, ketuk kolom Barcode (atau kolom cari di Kasir), lalu scan. Kodenya diketik otomatis.</div>
+    </div>
+    <div class="list" style="padding:16px;margin-top:12px">
       <h3>Printer &amp; struk</h3>
       <div class="small muted" style="margin:6px 0 10px">Pilih cara mencetak struk di HP ini. Setiap HP atau tablet punya pengaturan printernya sendiri. Karyawan juga bisa mengaturnya dari layar cetak.</div>
       <div class="form">
@@ -2821,6 +2831,54 @@ function hasilScan(kode) {
   if (tab === "stok") { if (!izin("izinProduk")) { if (pid) toast(`${PROD[pid].nama}: stok ${PROD[pid].stok}`); return; } if (pid) formProduk(pid); else formProduk(null, kode); return; }
   if (pid) tambahCart(pid, 1); else toast(`Barcode ${kode} belum terdaftar. Tambahkan di tab Stok.`, 3500);
 }
+const SCAN = (() => { let o = {}; try { o = JSON.parse(localStorage.getItem("rentalps-scan") || "{}"); } catch (e) {} return { live: o.live !== false, bunyi: o.bunyi !== false, beruntun: !!o.beruntun }; })();
+const simpanScan = () => { try { localStorage.setItem("rentalps-scan", JSON.stringify(SCAN)); } catch (e) {} };
+function bunyiScan() {
+  if (!SCAN.bunyi) return;
+  try { navigator.vibrate && navigator.vibrate(60); const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain(); o.type = "sine"; o.frequency.value = 1100; g.gain.value = 0.08; o.connect(g); g.connect(a.destination); o.start(); setTimeout(() => { try { o.stop(); a.close(); } catch (e) {} }, 120); } catch (e) {}
+}
+/* Scan langsung dengan kamera. true = ditangani (terbuka atau izin ditolak), false = pakai cara foto */
+async function scanKamera(onKode, opsi = {}) {
+  if (!SCAN.live || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !("BarcodeDetector" in window)) return false;
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false }); }
+  catch (e) { if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) { toast("Izin kamera ditolak. Izinkan kamera untuk aplikasi ini di pengaturan HP, atau matikan scan langsung di Pengaturan.", 5000); return true; } return false; }
+  let formats; try { const ada = await window.BarcodeDetector.getSupportedFormats(); formats = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "code_93", "codabar", "itf", "qr_code"].filter(f => ada.includes(f)); } catch (e) {}
+  const det = new window.BarcodeDetector(formats && formats.length ? { formats } : undefined);
+  const box = document.createElement("div"); box.id = "scanLive";
+  box.style.cssText = "position:fixed;inset:0;z-index:90;background:#000;display:flex;flex-direction:column;color:#fff";
+  box.innerHTML = `<video playsinline muted autoplay style="flex:1;min-height:0;width:100%;object-fit:cover"></video>
+    <div style="position:absolute;left:11%;right:11%;top:32%;height:26%;border:3px solid rgba(255,255,255,.85);border-radius:14px;box-shadow:0 0 0 100vmax rgba(0,0,0,.35);pointer-events:none"><div style="position:absolute;left:6%;right:6%;top:50%;height:2px;background:#ff5a4d"></div></div>
+    <div style="position:absolute;top:0;left:0;right:0;padding:14px 16px;display:flex;align-items:center;gap:10px;background:linear-gradient(#000a,#0000)"><b class="grow" style="flex:1">Arahkan ke barcode</b><button type="button" id="scSenter" hidden style="border:0;border-radius:10px;padding:10px 14px;background:#fff3;color:#fff;font-size:15px">Senter</button><button type="button" id="scTutup" style="border:0;border-radius:10px;padding:10px 16px;background:#fff;color:#000;font-size:15px;font-weight:600">Tutup</button></div>
+    <div id="scHasil" style="position:absolute;left:0;right:0;bottom:0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));text-align:center;font-size:15px;background:linear-gradient(#0000,#000b)">${opsi.terus ? "Mode beruntun: kamera tetap terbuka" : "Tahan HP stabil, jaraknya sekitar 15 cm"}</div>`;
+  document.body.appendChild(box);
+  const video = box.querySelector("video"); video.srcObject = stream; try { await video.play(); } catch (e) {}
+  let jalan = true, terakhir = "", tTerakhir = 0, senter = false;
+  const trk = stream.getVideoTracks()[0], cap = trk && trk.getCapabilities ? trk.getCapabilities() : {};
+  if (cap.torch) { const sb = box.querySelector("#scSenter"); sb.hidden = false; sb.onclick = async () => { senter = !senter; try { await trk.applyConstraints({ advanced: [{ torch: senter }] }); } catch (e) { senter = false; } }; }
+  const selesai = () => { jalan = false; document.removeEventListener("keydown", esc); try { stream.getTracks().forEach(t => t.stop()); } catch (e) {} box.remove(); };
+  const esc = e => { if (e.key === "Escape") selesai(); };
+  document.addEventListener("keydown", esc);
+  box.querySelector("#scTutup").onclick = selesai;
+  const loop = async () => {
+    if (!jalan) return;
+    try {
+      if (video.readyState >= 2) {
+        const r = await det.detect(video);
+        if (jalan && r.length) {
+          const k = r[0].rawValue, t = Date.now();
+          if (k && (k !== terakhir || t - tTerakhir > 2500)) {
+            terakhir = k; tTerakhir = t; bunyiScan();
+            if (!opsi.terus) { selesai(); onKode(k); return; }
+            const h = box.querySelector("#scHasil"); if (h) h.textContent = "Terbaca: " + k; onKode(k);
+          }
+        }
+      }
+    } catch (e) {}
+    if (jalan) setTimeout(loop, 140);
+  };
+  loop(); return true;
+}
 async function bacaBarcodeFoto(file) {
   if (!("BarcodeDetector" in window)) { toast("Perangkat ini belum bisa membaca barcode dari foto. Pakai scanner barcode atau ketik kodenya.", 4500); return null; }
   try {
@@ -2831,7 +2889,7 @@ async function bacaBarcodeFoto(file) {
     return res[0].rawValue;
   } catch (e) { toast("Gagal membaca foto barcode."); return null; }
 }
-$("#camBtn").onclick = () => $("#camFile").click();
+$("#camBtn").onclick = async () => { if (await scanKamera(hasilScan, { terus: SCAN.beruntun && tab === "kasir" })) return; $("#camFile").click(); };
 $("#camFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; const kode = await bacaBarcodeFoto(f); if (kode) hasilScan(kode); };
 
 // Voice dictation
@@ -3157,7 +3215,8 @@ function formProduk(id, barcodeAwal = "") {
       gambarFoto();
       const margin = () => { const b = Number(el.querySelector("#fBeli").value) || 0, j = Number(el.querySelector("#fHarga").value) || 0; el.querySelector("#fMargin").textContent = b && j ? `Untung per porsi ${rp(j - b)} (${Math.round((j - b) / j * 100)}% dari harga jual)` : "Isi harga beli supaya laporan bisa menghitung untung bersih."; };
       el.querySelector("#fBeli").oninput = margin; el.querySelector("#fHarga").oninput = margin; margin();
-      el.querySelector("#fCam").onclick = () => {
+      el.querySelector("#fCam").onclick = async () => {
+        if (await scanKamera(k => { el.querySelector("#fBar").value = k; toast("Barcode terbaca: " + k); })) return;
         const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/*"; inp.setAttribute("capture", "environment");
         inp.onchange = async () => { const f = inp.files[0]; if (!f) return; const k = await bacaBarcodeFoto(f); if (k) el.querySelector("#fBar").value = k; };
         inp.click();
@@ -4015,6 +4074,8 @@ function renderPengaturan(paksa) {
   if (!fokus || paksa) $("#onlineList").innerHTML = onlineList().map(onlineRow).join("");
   if (!fokus || paksa) { $("#nKertas").value = String(CFG.kertas || 58); { const f = String(CFG.footer || "").split("\n"); ["#nFooter1", "#nFooter2", "#nFooter3"].forEach((q, i) => { $(q).value = f[i] || ""; }); } $("#qrisKode").value = CFG.qrisData || ""; }
   $("#nOtomatis").checked = !!CFG.notaOtomatis; $("#prnInfo").textContent = infoPrinter(); hintFooter(); infoBackup();
+  $("#scLive").checked = SCAN.live; $("#scBeruntun").checked = SCAN.beruntun; $("#scBunyi").checked = SCAN.bunyi;
+  $("#scInfo").textContent = ("BarcodeDetector" in window) ? "Perangkat ini mendukung scan langsung dengan kamera." : "Perangkat ini belum mendukung scan langsung. Aplikasi memakai foto barcode, atau pakai scanner Bluetooth.";
   $("#logoPrev").hidden = !CFG.logo; if (CFG.logo) $("#logoPrev").src = CFG.logo; $("#logoHapus").hidden = !CFG.logo;
   $("#temaWarna").innerHTML = Object.entries(TEMA).map(([k, w]) => `<button class="swatch" data-warna="${k}" aria-pressed="${(CFG.warna || "oranye") === k}" aria-label="${w[2]}" title="${w[2]}" style="background:${w[gelapAktif() ? 1 : 0]}"></button>`).join("");
   $("#temaMode").innerHTML = [["auto", "Otomatis"], ["terang", "Terang"], ["gelap", "Gelap"]].map(([k, l]) => `<button data-mode="${k}" aria-pressed="${(CFG.modeTema || "auto") === k}">${l}</button>`).join("");
@@ -4093,6 +4154,10 @@ $("#nSimpan").onclick = async () => {
 $("#nOtomatis").onchange = async e => { try { await simpanCfg({ notaOtomatis: e.target.checked }); } catch (err) { e.target.checked = !e.target.checked; } };
 function hintFooter() { const w = String($("#nKertas").value) === "80" ? 48 : 32; $("#nFooterHint").textContent = `Maksimal ${w} huruf per baris untuk kertas ${w === 48 ? 80 : 58} mm. Baris yang lebih panjang dipecah otomatis. Kosongkan baris yang tidak dipakai.`; }
 $("#nKertas").onchange = hintFooter;
+$("#scLive").onchange = e => { SCAN.live = e.target.checked; simpanScan(); };
+$("#scBeruntun").onchange = e => { SCAN.beruntun = e.target.checked; simpanScan(); };
+$("#scBunyi").onchange = e => { SCAN.bunyi = e.target.checked; simpanScan(); };
+$("#scTes").onclick = async () => { if (!(await scanKamera(k => toast("Barcode terbaca: " + k, 4000)))) toast("Scan langsung tidak tersedia di perangkat ini. Aplikasi memakai foto barcode.", 4500); };
 $("#prnAtur").onclick = () => dialogPrinter({ sesudah: () => { $("#prnInfo").textContent = infoPrinter(); }, kembali: tutup });
 $("#prnTes").onclick = () => cetakTeks(teksTes(), "tes-printer");
 $("#nContoh").onclick = () => bukaNota({ waktu: Date.now(), sumber: "Meja 3", metode: "tunai", mulai: Date.now() - 95 * 60000, menit: 95, paketMenit: 0, biayaMain: 8750,
