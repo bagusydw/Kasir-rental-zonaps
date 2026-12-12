@@ -3016,7 +3016,7 @@ $("#camBtn").onclick = async () => { if (await scanKamera(hasilScan, { terus: SC
 $("#camFile").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; const kode = await bacaBarcodeFoto(f); if (kode) hasilScan(kode); };
 
 // Voice dictation
-let dikte = null;
+let dikte = null, dikteTarget = null;
 function micKeyboard() {
   const btn = $("#micBtn"); btn.hidden = false; btn.classList.remove("live");
   btn.onclick = () => {
@@ -3048,9 +3048,10 @@ async function siapkanDikte() {
   dikte = dikteWeb();
   if (!dikte) { micKeyboard(); return; }
   const btn = $("#micBtn"); btn.hidden = false;
-  dikte.onPartial(({ text }) => { $("#partial").textContent = text ? "🎙 " + text : ""; });
-  dikte.onFinal(({ text }) => { $("#partial").textContent = ""; if (text.trim()) prosesTeks(text); });
+  dikte.onPartial(({ text }) => { if (dikteTarget) { dikteTarget.partial(text); return; } $("#partial").textContent = text ? "🎙 " + text : ""; });
+  dikte.onFinal(({ text }) => { if (dikteTarget) { dikteTarget.final(text); return; } $("#partial").textContent = ""; if (text.trim()) prosesTeks(text); });
   dikte.onState(({ state, reason }) => {
+    if (dikteTarget && state === "idle") { const d = dikteTarget; dikteTarget = null; d.idle(); return; }
     btn.classList.toggle("live", state !== "idle");
     if (state === "idle") { $("#partial").textContent = ""; if (reason === "unavailable" || reason === "not_granted") { micKeyboard(); toast("Dikte tidak tersedia di sini. Pakai mikrofon di keyboard HP.", 4000); } if (reason === "upstream_error" || reason === "rate_limited") toast("Mikrofon sedang tidak bisa dipakai. Coba lagi sebentar."); }
     if (state === "listening") $("#partial").textContent = "🎙 Silakan bicara… contoh: “meja tiga, dua es teh”";
@@ -3445,7 +3446,11 @@ function formTrxSusulan() {
       <label>Biaya sewa (Rp)<input class="field num" id="sSewa" type="number" min="0" step="500" inputmode="numeric"></label>
       <div class="label">Barang (boleh dikosongkan)</div>
       <div id="sBaris"></div>
-      <div class="row" style="flex-wrap:nowrap"><select class="field" id="sProd" style="flex:1;min-width:0"><option value="">Pilih barang…</option>${opProd}</select><input class="field num" id="sQty" type="number" min="1" value="1" inputmode="numeric" style="width:64px"><button class="btn" type="button" id="sTambah">Tambah</button></div>
+      <div class="row" style="flex-wrap:nowrap"><input class="field" id="sCari" placeholder="Cari barang: ketik nama atau barcode" autocomplete="off" enterkeyhint="search" style="flex:1;min-width:0"><button class="icon-btn" type="button" id="sMic" title="Cari lewat suara" aria-label="Cari lewat suara"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button></div>
+      <div class="small muted" id="sInfo"></div>
+      <div class="list" id="sHasil" hidden style="max-height:230px;overflow:auto"></div>
+      <input type="hidden" id="sProd">
+      <div class="row" style="flex-wrap:nowrap"><div class="grow small" id="sPilih" style="flex:1;min-width:0"><span class="muted">Belum ada barang dipilih</span></div><input class="field num" id="sQty" type="number" min="1" value="1" inputmode="numeric" style="width:64px"><button class="btn" type="button" id="sTambah">Tambah</button></div>
       <div class="list" style="padding:4px 14px"><div class="totline grand"><span>Total</span><span class="num" id="sTotal">Rp 0</span></div></div>
       <label>Dibayar dengan<select class="field" id="sMetode"><option value="tunai">Tunai</option><option value="qris">QRIS</option><option value="transfer">Transfer</option></select></label>
       <label class="toggle"><input type="checkbox" id="sStok" checked><span><b>Kurangi stok barang</b><br><span class="small muted">Matikan kalau stoknya sudah kamu sesuaikan sendiri.</span></span></label>
@@ -3460,11 +3465,49 @@ function formTrxSusulan() {
       };
       el.querySelector("#sSewa").oninput = gambar;
       el.querySelector("#sBaris").onclick = e => { const b = e.target.closest("[data-hapus]"); if (b) { baris.splice(+b.dataset.hapus, 1); gambar(); } };
+      const cari = el.querySelector("#sCari"), hasil = el.querySelector("#sHasil"), pilih = el.querySelector("#sPilih"), info = el.querySelector("#sInfo");
+      const cocok = txt => {
+        const raw = String(txt || "").trim(), k = norm(raw).split(" ").filter(Boolean); if (!k.length) return [];
+        const bc = prodList().filter(([, p]) => p.barcode && normBar(p.barcode) === normBar(raw)); if (bc.length) return bc;
+        return prodList().filter(([, p]) => { const n = norm(p.nama); return k.every(w => n.includes(w)); }).sort((a, b) => (norm(a[1].nama).startsWith(k[0]) ? 0 : 1) - (norm(b[1].nama).startsWith(k[0]) ? 0 : 1));
+      };
+      const pilihBarang = pid => {
+        const p = PROD[pid]; if (!p) return;
+        el.querySelector("#sProd").value = pid; cari.value = ""; hasil.hidden = true; info.textContent = "";
+        pilih.innerHTML = `<b>${esc(p.nama)}</b> <span class="muted num">${rp(p.harga)}</span>`;
+        const q = el.querySelector("#sQty"); q.focus(); q.select();
+      };
+      const tampil = () => {
+        const l = cocok(cari.value); const ada = String(cari.value).trim();
+        if (!ada) { hasil.hidden = true; info.textContent = ""; return l; }
+        hasil.hidden = !l.length; info.textContent = l.length ? (l.length > 30 ? `${l.length} barang cocok, tampil 30 pertama. Ketik lebih lengkap.` : `${l.length} barang cocok`) : "Tidak ada barang yang cocok.";
+        hasil.innerHTML = l.slice(0, 30).map(([id, p]) => `<button class="li tap" type="button" data-pid="${esc(id)}"><span class="grow"><span class="t1" style="display:block">${esc(p.nama)}</span><span class="t2">${esc(katNama(p.kategori))} · stok ${Number(p.stok) || 0}</span></span><b class="num">${rp(p.harga)}</b></button>`).join("");
+        return l;
+      };
+      cari.oninput = tampil;
+      cari.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); const l = tampil(); if (l.length) pilihBarang(l[0][0]); } };
+      hasil.onclick = e => { const b = e.target.closest("[data-pid]"); if (b) pilihBarang(b.dataset.pid); };
+      el.querySelector("#sMic").onclick = () => {
+        if (!dikte) { cari.focus(); toast("Tekan ikon mikrofon di keyboard HP, lalu ucapkan nama barangnya.", 4000); return; }
+        if (dikte.active()) { dikte.stop().catch(() => {}); return; }
+        dikteTarget = {
+          partial: t => { if (t) cari.value = t; tampil(); },
+          final: t => {
+            let x = String(t || "").trim().replace(/[.,!?]+$/, ""); const m = x.match(/^(\d+)\s+(.*)$/);
+            if (m) { el.querySelector("#sQty").value = String(Math.max(1, +m[1])); x = m[2]; }
+            cari.value = x; const l = tampil(); if (l.length === 1) pilihBarang(l[0][0]);
+          },
+          idle: () => { el.querySelector("#sMic").classList.remove("live"); }
+        };
+        el.querySelector("#sMic").classList.add("live"); info.textContent = "Silakan bicara, sebut nama barangnya…";
+        dikte.start({ language: "id" }).catch(err => { dikteTarget = null; el.querySelector("#sMic").classList.remove("live"); cari.focus(); toast(err && err.code === "not_granted" ? "Izin mikrofon belum diberikan. Pakai mikrofon di keyboard HP." : "Mikrofon belum bisa dipakai. Pakai mikrofon di keyboard HP.", 4000); });
+      };
       el.querySelector("#sTambah").onclick = () => {
+        if (!el.querySelector("#sProd").value) { const l = cocok(cari.value); if (l.length === 1) pilihBarang(l[0][0]); }
         const pid = el.querySelector("#sProd").value, q = Math.max(1, Math.round(Number(el.querySelector("#sQty").value) || 1)), p = PROD[pid];
         if (!p) { toast("Pilih barangnya dulu."); return; }
         const ada = baris.find(b => b.pid === pid); if (ada) ada.qty += q; else baris.push({ pid, nama: p.nama, kategori: p.kategori, harga: Number(p.harga) || 0, hargaBeli: Number(p.hargaBeli) || 0, qty: q });
-        el.querySelector("#sProd").value = ""; el.querySelector("#sQty").value = "1"; gambar();
+        el.querySelector("#sProd").value = ""; el.querySelector("#sQty").value = "1"; pilih.innerHTML = `<span class="muted">Belum ada barang dipilih</span>`; gambar(); cari.focus();
       };
       gambar();
       el.querySelector("#sOk").onclick = async ev => {
