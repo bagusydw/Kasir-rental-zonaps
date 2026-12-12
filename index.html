@@ -370,6 +370,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
       <label class="toggle"><input type="checkbox" id="izProduk"><span><b>Kelola produk</b><br><span class="small muted">Tambah, ubah harga, dan hapus produk</span></span></label>
       <label class="toggle"><input type="checkbox" id="izKeluar"><span><b>Catat pengeluaran</b><br><span class="small muted">Mis. beli gula atau gas pakai uang kas</span></span></label>
       <label class="toggle"><input type="checkbox" id="izRelasi"><span><b>Kelola pelanggan &amp; supplier</b><br><span class="small muted">Tambah dan ubah data. Menghapus tetap hanya pemilik</span></span></label>
+      <label class="toggle"><input type="checkbox" id="izDiskon"><span><b>Beri diskon saat bayar</b><br><span class="small muted">Karyawan boleh memotong harga di layar pembayaran. Diskon tercatat di nota dan laporan beserta nama kasirnya.</span></span></label>
       <label class="toggle"><input type="checkbox" id="izSusulan"><span><b>Isi transaksi susulan &amp; ajukan hapus</b><br><span class="small muted">Karyawan boleh mencatat transaksi yang terlewat (hanya hari ini, atas namanya) dan meminta hapus transaksi dengan izin pemilik. Mengubah dan menghapus langsung hanya pemilik.</span></span></label>
       <label class="toggle"><input type="checkbox" id="izLaporan"><span><b>Lihat laporan keuangan lengkap</b><br><span class="small muted">Laba, pengeluaran, laporan mingguan sampai tahunan. Tanpa ini karyawan hanya melihat pemasukan hari ini.</span></span></label>
     </div>
@@ -1940,6 +1941,7 @@ let PERAN = "pemilik", USER = null, MYID = "";
 const isPemilik = () => PERAN === "pemilik";
 const izin = k => isPemilik() || !!CFG[k];
 const izinRel = () => isPemilik() || CFG.izinRelasi !== false;
+const izinDiskon = () => isPemilik() || CFG.izinDiskon !== false;
 let hariIni = dayKey(), unsubHari = null;
 let loaded = { config: false, meja: false, produk: false, karyawan: false };
 let SHIFT = {}, KARY = {}, PEL = {}, SUP = {}, AKUN_PEMILIK = true, MYNAMA = "", cartPel = "", aturSub = "pengaturan";
@@ -2235,12 +2237,13 @@ function bayarMeja(id) {
     const pel = (pl && pl.nama) ? await pastikanPelanggan(pl.nama, pl.hp).catch(() => null) : null;
     const trx = { tanggal: dayKey(), waktu: Date.now(), sumber: m.nama, mejaId: id, mulai: m.mulai, menit: Math.round(t.menit), tagihMenit: t.tagihMenit, paketMenit: m.paketMenit || 0,
       biayaMain: t.biaya, items: belum.map(itemTrx), totalItem: totalPesanan(ps), total, diterima, metode, lunasSebelum: sdh || 0, oleh: MYID, kasir: namaSaya(), kasirId: (SESI && SESI.id) || MYID, pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" };
+    potongDiskon(trx, pl);
     const tid = Store.newId("t");
     await aman(() => Store.set("transaksi", tid, trx));
     await aman(() => Store.update("meja", id, { status: "kosong", mulai: 0, paketMenit: 0, pesanan: [], pelanggan: "", pelangganId: "" }));
     if (target === id) target = "langsung";
-    catatKunjungan(pel, total);
-    tutup(); selesaiBayar(trx, `${m.nama} lunas ${rp(total)}`, pl && pl.cetak);
+    catatKunjungan(pel, trx.total);
+    tutup(); selesaiBayar(trx, `${m.nama} lunas ${rp(trx.total)}`, pl && pl.cetak);
   }, { nama: m.pelanggan || "" });
 }
 /* Bayar sebagian: pesanan yang dipilih dibayar sekarang, sisanya tetap di nota meja */
@@ -2277,12 +2280,13 @@ function bayarSebagian(id) {
           const pel = (pl && pl.nama) ? await pastikanPelanggan(pl.nama, pl.hp).catch(() => null) : null;
           const trx = { tanggal: dayKey(), waktu: Date.now(), sumber: mm.nama, mejaId: id, mulai: mm.mulai, menit: 0, tagihMenit: 0, paketMenit: 0, biayaMain: 0,
             items: bayar.map(itemTrx), totalItem: tot, total: tot, diterima, metode, sebagian: true, oleh: MYID, kasir: namaSaya(), kasirId: (SESI && SESI.id) || MYID, pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" };
+          potongDiskon(trx, pl);
           await aman(() => Store.set("transaksi", Store.newId("t"), trx));
           await aman(() => Store.update("meja", id, pel ? { pesanan: arr, pelanggan: pel.nama, pelangganId: pel.id } : { pesanan: arr }));
-          catatKunjungan(pel, tot, true);
+          catatKunjungan(pel, trx.total, true);
           tutup();
           const cetak = pl && pl.cetak !== undefined ? pl.cetak : !!CFG.notaOtomatis;
-          selesaiBayar(trx, `Dibayar ${rp(tot)}. Sisa pesanan tetap di ${mm.nama}`, cetak);
+          selesaiBayar(trx, `Dibayar ${rp(trx.total)}. Sisa pesanan tetap di ${mm.nama}`, cetak);
           if (!cetak) setTimeout(() => bukaMeja(id), 80);
         }, { nama: m.pelanggan || "" });
       };
@@ -2291,13 +2295,23 @@ function bayarSebagian(id) {
 }
 
 const METODE = { tunai: "Tunai", qris: "QRIS", transfer: "Transfer", online: "Aplikasi online" };
-function formBayar(total, judul, onOk, opt) {
+const potongDiskon = (trx, pl) => { const d = Math.min(Math.max(0, Math.round(Number(pl && pl.diskon) || 0)), trx.total); if (d > 0) { trx.diskon = d; trx.totalAsli = trx.total; trx.total -= d; } return trx; };
+function formBayar(totalAsli, judul, onOk, opt) {
   if (perluLogin()) return;
+  let total = totalAsli, dkRp = 0, dkLabel = "", dkJenis = "rp", dkNilai = "", dkBuka = false;
   let metode = "tunai", statis = false, diterimaDraft = "", pelNama = (opt && opt.nama) || "", pelHp = "", cetak = (opt && opt.cetak !== undefined) ? opt.cetak : !!CFG.notaOtomatis;
   const pelBaru = () => { const n = pelNama.trim(); return !!n && !Object.values(PEL).some(x => norm(x.nama) === norm(n)); };
-  const draw = () => { const c = document.querySelector("#bPel"); if (c) { pelNama = c.value; const h = document.querySelector("#bHp"); if (h) pelHp = h.value; } const cc = document.querySelector("#bCetak"); if (cc) cetak = cc.checked; return sheet(`
+  const draw = () => { total = totalAsli - dkRp; const c = document.querySelector("#bPel"); if (c) { pelNama = c.value; const h = document.querySelector("#bHp"); if (h) pelHp = h.value; } const cc = document.querySelector("#bCetak"); if (cc) cetak = cc.checked; return sheet(`
     <h2>Pembayaran</h2><div class="muted small">${esc(judul)}</div>
-    <div class="totline grand"><span>Total</span><span class="num">${rp(total)}</span></div>
+    ${dkRp ? `<div class="totline small muted"><span>Subtotal</span><span class="num">${rp(totalAsli)}</span></div><div class="totline"><span>Diskon ${esc(dkLabel)}</span><b class="num out-c">− ${rp(dkRp)}</b></div>` : ""}
+    <div class="totline grand"><span>${dkRp ? "Total bayar" : "Total"}</span><span class="num">${rp(total)}</span></div>
+    ${izinDiskon() ? (dkBuka ? `<div class="list" style="padding:12px;display:flex;flex-direction:column;gap:10px">
+      <div class="label">Diskon</div>
+      <div class="seg" id="dkJenis" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button type="button" data-j="rp" aria-pressed="${dkJenis === "rp"}">Rupiah (Rp)</button><button type="button" data-j="persen" aria-pressed="${dkJenis === "persen"}">Persen (%)</button></div>
+      <div class="chips">${(dkJenis === "persen" ? [5, 10, 15, 20, 50] : [1000, 2000, 5000, 10000]).map(v => `<button class="chip" type="button" data-dkq="${v}">${dkJenis === "persen" ? v + "%" : rp(v)}</button>`).join("")}</div>
+      <input class="field num" id="dkNilai" type="number" inputmode="numeric" min="0" placeholder="${dkJenis === "persen" ? "Persen diskon, mis. 10" : "Potongan harga, mis. 2000"}" value="${dkNilai || ""}">
+      <div class="row"><button class="btn primary" type="button" id="dkOk" style="flex:1">Terapkan</button><button class="btn ghost" type="button" id="dkBatal" style="flex:1">Batal</button>${dkRp ? '<button class="btn danger" type="button" id="dkHapus" style="flex:1">Hapus diskon</button>' : ""}</div>
+    </div>` : `<button class="btn ghost block" type="button" id="dkBtn">${dkRp ? "Ubah diskon" : "Beri diskon"}</button>`) : ""}
     <label class="form" style="gap:6px"><span class="label">Pelanggan (opsional)</span><input class="field" id="bPel" list="dlPel" placeholder="Pilih atau ketik nama baru" autocomplete="off" value="${esc(pelNama)}"></label>
     <div id="bBaru" ${pelBaru() ? "" : "hidden"} style="margin:-4px 0 8px">${izinRel() ? `<label class="form" style="gap:6px"><span class="label">No. HP (opsional) · pelanggan baru akan disimpan</span><input class="field" id="bHp" type="tel" inputmode="tel" placeholder="08xxxxxxxxxx" autocomplete="off" value="${esc(pelHp)}"></label>` : `<div class="small muted">Nama ini belum terdaftar dan tidak akan disimpan (tidak ada izin menambah pelanggan).</div>`}</div>
     <div class="seg seg3" id="metode">${Object.entries(METODE).filter(([k]) => k !== "online").map(([k, l]) => `<button data-m="${k}" aria-pressed="${metode === k}">${l}</button>`).join("")}</div>
@@ -2310,6 +2324,18 @@ function formBayar(total, judul, onOk, opt) {
     <label class="toggle" style="border-top:0;padding:2px 0"><input type="checkbox" id="bCetak" ${cetak ? "checked" : ""}><span><b>Cetak struk</b><span class="small muted" style="display:block">${esc(infoPrinter())}</span></span></label>
     <button class="btn primary block" id="ok">${metode === "tunai" ? "Selesai &amp; catat" : "Uang sudah masuk, catat"}</button>
     <button class="btn ghost block" data-close>Kembali</button>`, el => {
+      const terapkan = v => {
+        v = Number(v) || 0;
+        if (v <= 0) { dkRp = 0; dkLabel = ""; dkNilai = ""; }
+        else { const r = dkJenis === "persen" ? Math.round(totalAsli * Math.min(100, v) / 100) : Math.round(v); dkRp = Math.min(totalAsli, r); dkLabel = dkJenis === "persen" ? `(${Math.min(100, v)}%)` : ""; dkNilai = v; }
+        dkBuka = false; draw();
+      };
+      { const b = el.querySelector("#dkBtn"); if (b) b.onclick = () => { dkBuka = true; draw(); };
+        const j = el.querySelector("#dkJenis"); if (j) j.onclick = e => { const x = e.target.closest("[data-j]"); if (x) { dkJenis = x.dataset.j; dkNilai = ""; draw(); } };
+        el.querySelectorAll("[data-dkq]").forEach(c => c.onclick = () => terapkan(c.dataset.dkq));
+        const ok = el.querySelector("#dkOk"); if (ok) ok.onclick = () => terapkan(el.querySelector("#dkNilai").value);
+        const ba = el.querySelector("#dkBatal"); if (ba) ba.onclick = () => { dkBuka = false; draw(); };
+        const hp = el.querySelector("#dkHapus"); if (hp) hp.onclick = () => { dkNilai = ""; terapkan(0); }; }
       const bp = el.querySelector("#bPel"); bp.oninput = () => { pelNama = bp.value; el.querySelector("#bBaru").hidden = !pelBaru(); };
       el.querySelector("#metode").onclick = e => { const b = e.target.closest("[data-m]"); if (b) { const i = el.querySelector("#terima"); if (i) diterimaDraft = i.value; metode = b.dataset.m; draw(); } };
       const tg = el.querySelector("[data-statis]"); if (tg) tg.onclick = () => { statis = !statis; draw(); };
@@ -2320,7 +2346,7 @@ function formBayar(total, judul, onOk, opt) {
         const v = metode === "tunai" ? (Number(inp.value) || total) : total;
         if (v < total) { toast("Uang diterima kurang dari total."); return; }
         ev.target.disabled = true;
-        const bh = el.querySelector("#bHp"); try { await onOk(v, metode, { nama: bp.value.trim(), hp: bh ? bh.value.trim() : "", cetak: el.querySelector("#bCetak").checked }); } catch (e) { ev.target.disabled = false; }
+        const bh = el.querySelector("#bHp"); try { await onOk(v, metode, { nama: bp.value.trim(), hp: bh ? bh.value.trim() : "", cetak: el.querySelector("#bCetak").checked, diskon: dkRp }); } catch (e) { ev.target.disabled = false; }
       };
     }); };
   draw();
@@ -2583,6 +2609,7 @@ function notaTeks(t) {
   }
   for (const it of t.items || []) { L.push(it.nama.slice(0, w)); L.push(kk(`  ${it.qty} x ${angka(it.harga)}`, angka(it.harga * it.qty))); }
   L.push(garis);
+  if (t.diskon) { L.push(kk("Subtotal", angka(t.totalAsli || (t.total + t.diskon)))); L.push(kk("Diskon", "-" + angka(t.diskon))); }
   L.push(kk("TOTAL", "Rp " + angka(t.total)));
   if ((t.metode || "tunai") === "tunai") { L.push(kk("Tunai", angka(t.diterima))); L.push(kk("Kembali", angka((t.diterima || 0) - t.total))); }
   else L.push(kk("Dibayar via " + METODE[t.metode], angka(t.total)));
@@ -2719,11 +2746,12 @@ function bayarLangsung() {
     const pel = (pl && pl.nama) ? await pastikanPelanggan(pl.nama, pl.hp).catch(() => null) : null;
     const trx = { tanggal: dayKey(), waktu: Date.now(), sumber: "Langsung", mejaId: "", menit: 0, paketMenit: 0, biayaMain: 0,
       items: items.map(itemTrx), totalItem: total, total, diterima, metode, oleh: MYID, kasir: namaSaya(), kasirId: (SESI && SESI.id) || MYID, pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" };
+    potongDiskon(trx, pl);
     await aman(() => Store.set("transaksi", Store.newId("t"), trx));
     for (const it of items) await ubahStok(it.pid, -it.qty).catch(() => {});
-    catatKunjungan(pel, total);
+    catatKunjungan(pel, trx.total);
     cart = {}; cartPel = ""; tutup(); renderKasir();
-    selesaiBayar(trx, metode === "tunai" ? `Lunas ${rp(total)} · kembali ${rp(diterima - total)}` : `Lunas ${rp(total)} via ${METODE[metode]}`, pl && pl.cetak);
+    selesaiBayar(trx, metode === "tunai" ? `Lunas ${rp(trx.total)} · kembali ${rp(diterima - trx.total)}` : `Lunas ${rp(trx.total)} via ${METODE[metode]}`, pl && pl.cetak);
   }, { nama: cartPel });
 }
 
@@ -3377,7 +3405,7 @@ function formProduk(id, barcodeAwal = "") {
 }
 
 /* ---------- LAPORAN / KEUANGAN ---------- */
-const FIELDS = ["total", "sewa", "trx", "menit", "modal", "tunai", "qris", "transfer", "online", "komisi"];
+const FIELDS = ["total", "sewa", "trx", "menit", "modal", "tunai", "qris", "transfer", "online", "komisi", "diskon"];
 const KF = ["trx", "total", "tunai", "qris", "transfer", "online"];
 const rekapKosong = () => { const r = { items: {}, kat: {}, kasir: {} }; FIELDS.forEach(k => { r[k] = 0; }); return r; };
 const KELUAR_KAT = {
@@ -3665,7 +3693,7 @@ function agregat(list) {
   const r = rekapKosong();
   for (const t of list) {
     r.trx++; r.total += t.total || 0; r.sewa += t.biayaMain || 0; r.menit += t.menit || 0;
-    const mt = ["tunai", "qris", "transfer", "online"].includes(t.metode) ? t.metode : "tunai"; r[mt] += t.total || 0; r.komisi += t.komisi || 0;
+    const mt = ["tunai", "qris", "transfer", "online"].includes(t.metode) ? t.metode : "tunai"; r[mt] += t.total || 0; r.komisi += t.komisi || 0; r.diskon += t.diskon || 0;
     { const kn = t.kasir || "Tanpa nama", o = r.kasir[kn] = r.kasir[kn] || { trx: 0, total: 0, tunai: 0, qris: 0, transfer: 0, online: 0 }; o.trx++; o.total += t.total || 0; o[mt] += t.total || 0; }
     for (const it of t.items || []) {
       const k = it.kategori || "makanan"; r.kat[k] = (r.kat[k] || 0) + it.harga * it.qty; r.modal += (Number(it.hargaBeli) || 0) * it.qty; r.items[it.nama] = (r.items[it.nama] || 0) + it.qty;
@@ -3773,6 +3801,7 @@ function renderLaporan() {
         <div><div class="label">Laba bersih</div><div class="big num" style="color:${laba < 0 ? "var(--bad)" : "var(--fg)"}">${rp(laba)}</div></div>
         <div>
           <div class="totline"><span>Penjualan &amp; sewa</span><b class="num in-c">+ ${rp(masuk.total)}</b></div>
+          ${masuk.diskon ? `<div class="totline small muted"><span>Sudah dipotong diskon</span><span class="num">${rp(masuk.diskon)}</span></div>` : ""}
           <div class="totline"><span>Modal barang terjual</span><b class="num out-c">− ${rp(masuk.modal)}</b></div>
           <div class="totline" style="border-top:1px solid var(--line)"><span><b>Laba kotor</b></span><b class="num">${rp(labaKotor)}</b></div>
           <div class="totline"><span>Biaya operasional</span><b class="num out-c">− ${rp(biaya)}</b></div>
@@ -3809,7 +3838,7 @@ function renderLaporan() {
   </div>`;
   const sumber = [["Sewa PS", masuk.sewa, "var(--play)"], ...katBaris(masuk)];
   html += `<h3 style="margin-top:14px;margin-bottom:8px">Sumber pemasukan</h3><div class="stat-grid">${sumber.map(([l, v, c]) => `
-    <div class="sum"><span class="label">${l}</span><b class="num" style="font-size:15px">${rp(v)}</b>${bar(v, masuk.total, c)}</div>`).join("")}</div>`;
+    <div class="sum"><span class="label">${l}</span><b class="num" style="font-size:15px">${rp(v)}</b>${bar(v, masuk.total, c)}</div>`).join("")}</div>${masuk.diskon ? `<div class="small muted" style="margin-top:6px">Angka di atas sebelum diskon. Diskon diberikan ${rp(masuk.diskon)}, sudah dikurangi dari total masuk.</div>` : ""}`;
 
   if (penuh) {
     const shs = Object.entries(LAP.shift || {}).filter(([, x]) => x.status === "tutup").sort((x, y) => y[1].tutup - x[1].tutup);
@@ -4065,6 +4094,7 @@ function detailTrx(id) {
       ${t.susulan ? `<div class="totline small muted"><span>Dicatat susulan oleh ${esc(t.dicatatOleh || "pemilik")}</span><span class="num">${jam(t.dicatat || t.waktu)}</span></div>` : ""}
       ${(t.menit || t.biayaMain) ? `<div class="totline"><span>Main ${durasiPendek(t.menit || 0)}</span><span class="num">${rp(t.biayaMain)}</span></div>` : ""}
       ${(t.items || []).map(i => `<div class="totline"><span>${i.qty}× ${esc(i.nama)}</span><span class="num">${rp(i.harga * i.qty)}</span></div>`).join("")}
+      ${t.diskon ? `<div class="totline small muted"><span>Subtotal</span><span class="num">${rp(t.totalAsli || (t.total + t.diskon))}</span></div><div class="totline"><span>Diskon</span><b class="num out-c">− ${rp(t.diskon)}</b></div>` : ""}
       <div class="totline grand"><span>Total</span><span class="num">${rp(t.total)}</span></div>
       ${t.komisi ? `<div class="totline small muted"><span>Komisi aplikasi</span><span class="num">− ${rp(t.komisi)}</span></div>` : ""}
       <div class="totline small muted"><span>${(t.metode || "tunai") === "tunai" ? "Tunai diterima / kembali" : "Dibayar via"}</span><span class="num">${(t.metode || "tunai") === "tunai" ? `${rp(t.diterima)} / ${rp((t.diterima || 0) - t.total)}` : METODE[t.metode]}</span></div>
@@ -4459,7 +4489,7 @@ function renderPengaturan(paksa) {
   const qs = $("#qrisStatus"); const info = cekQris(CFG.qrisData);
   qs.textContent = info ? `✓ Nominal otomatis aktif${info.nama ? " · " + info.nama : ""}` : CFG.qrisImg ? "Gambar terpasang, kode belum terbaca: pelanggan mengetik nominal sendiri." : "Belum ada QRIS.";
   qs.style.color = info ? "var(--ok)" : "var(--muted)";
-  $("#izProduk").checked = !!CFG.izinProduk; $("#izKeluar").checked = !!CFG.izinKeluar; $("#izLaporan").checked = !!CFG.izinLaporan; $("#izRelasi").checked = CFG.izinRelasi !== false; $("#izSusulan").checked = CFG.izinSusulan !== false;
+  $("#izProduk").checked = !!CFG.izinProduk; $("#izKeluar").checked = !!CFG.izinKeluar; $("#izLaporan").checked = !!CFG.izinLaporan; $("#izRelasi").checked = CFG.izinRelasi !== false; $("#izSusulan").checked = CFG.izinSusulan !== false; $("#izDiskon").checked = CFG.izinDiskon !== false;
   const list = mejaUrut();
   $("#aturMeja").innerHTML = list.length ? list.map(([id, m]) => `
     <div class="li"><div class="grow"><div class="t1">${esc(m.nama)}</div><div class="t2 num">${m.tarif ? "Tarif khusus " + rp(m.tarif) + "/jam" : "Tarif standar"} · ${m.status === "main" ? "sedang main" : "kosong"}</div></div>
@@ -4519,7 +4549,7 @@ $("#cfSimpan").onclick = async () => {
   await simpanCfg({ nama: $("#cfNama").value.trim() || "Rental PS", tarif: Number($("#cfTarif").value) || 0, blok: Number($("#cfBlok").value) || 15, alamat: $("#cfAlamat").value.trim(), telp: $("#cfTelp").value.trim() });
   toast("Pengaturan tersimpan");
 };
-[["#izProduk", "izinProduk"], ["#izKeluar", "izinKeluar"], ["#izLaporan", "izinLaporan"], ["#izRelasi", "izinRelasi"], ["#izSusulan", "izinSusulan"]].forEach(([sel, k]) => {
+[["#izProduk", "izinProduk"], ["#izKeluar", "izinKeluar"], ["#izLaporan", "izinLaporan"], ["#izRelasi", "izinRelasi"], ["#izSusulan", "izinSusulan"], ["#izDiskon", "izinDiskon"]].forEach(([sel, k]) => {
   $(sel).onchange = async e => { try { await simpanCfg({ [k]: e.target.checked }); toast("Hak akses karyawan disimpan"); } catch (err) { e.target.checked = !e.target.checked; } };
 });
 $("#nSimpan").onclick = async () => {
