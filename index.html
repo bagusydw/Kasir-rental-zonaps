@@ -370,6 +370,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
       <label class="toggle"><input type="checkbox" id="izProduk"><span><b>Kelola produk</b><br><span class="small muted">Tambah, ubah harga, dan hapus produk</span></span></label>
       <label class="toggle"><input type="checkbox" id="izKeluar"><span><b>Catat pengeluaran</b><br><span class="small muted">Mis. beli gula atau gas pakai uang kas</span></span></label>
       <label class="toggle"><input type="checkbox" id="izRelasi"><span><b>Kelola pelanggan &amp; supplier</b><br><span class="small muted">Tambah dan ubah data. Menghapus tetap hanya pemilik</span></span></label>
+      <label class="toggle"><input type="checkbox" id="izSusulan"><span><b>Isi transaksi susulan &amp; ajukan hapus</b><br><span class="small muted">Karyawan boleh mencatat transaksi yang terlewat (hanya hari ini, atas namanya) dan meminta hapus transaksi dengan izin pemilik. Mengubah dan menghapus langsung hanya pemilik.</span></span></label>
       <label class="toggle"><input type="checkbox" id="izLaporan"><span><b>Lihat laporan keuangan lengkap</b><br><span class="small muted">Laba, pengeluaran, laporan mingguan sampai tahunan. Tanpa ini karyawan hanya melihat pemasukan hari ini.</span></span></label>
     </div>
 
@@ -479,7 +480,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
   <button data-tab="meja" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 9h10a4 4 0 0 1 4 4v1a3 3 0 0 1-5.4 1.8L14.5 14h-5l-1.1 1.8A3 3 0 0 1 3 14v-1a4 4 0 0 1 4-4z"/><path d="M8 11.5v2M7 12.5h2"/></svg>Meja</button>
   <button data-tab="kasir"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4h2l2 11h10l2-8H7"/><circle cx="9" cy="19" r="1.5"/><circle cx="17" cy="19" r="1.5"/></svg>Kasir<span class="dot" id="navCart" hidden></span></button>
   <button data-tab="stok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/></svg>Stok<span class="dot" id="navStok" hidden></span></button>
-  <button data-tab="laporan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Laporan</button>
+  <button data-tab="laporan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Laporan<span class="dot" id="navLap" hidden></span></button>
   <button data-tab="statistik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg>Statistik</button>
   <button data-tab="atur"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Lainnya</button>
 </div></nav>
@@ -1916,7 +1917,7 @@ function perluLogin(pesan) {
 ["set", "update", "del", "inc"].forEach(fn => {
   const asli = Store[fn]; if (!asli) return;
   Store[fn] = function (col, ...a) {
-    if (["meja", "transaksi", "keluar", "shift"].includes(col) && terkunciLogin()) { const e = new Error("belum login"); e.code = "belum_login"; return Promise.reject(e); }
+    if (["meja", "transaksi", "keluar", "shift", "permintaan"].includes(col) && terkunciLogin()) { const e = new Error("belum login"); e.code = "belum_login"; return Promise.reject(e); }
     return asli.call(this, col, ...a);
   };
 });
@@ -3428,16 +3429,17 @@ $("#addKeluar").onclick = () => formKeluar(null);
 $("#addTrx").onclick = () => formTrxSusulan();
 /* Transaksi susulan: catat transaksi yang sudah terjadi tapi belum masuk aplikasi, dengan tanggal dan jam bebas (pemilik saja) */
 function formTrxSusulan() {
-  if (!isPemilik() || perluLogin()) return;
-  const staf = [["", "Pemilik"], ...Object.entries(KARY).filter(([, x]) => x.aktif !== false).map(([id, x]) => [id, x.nama])];
+  if (!izinSusulan() || perluLogin()) return;
+  const own = !isPemilik();
+  const staf = own ? [[(SESI && SESI.id) || MYID || "", namaSaya() || "Karyawan"]] : [["", "Pemilik"], ...Object.entries(KARY).filter(([, x]) => x.aktif !== false).map(([id, x]) => [id, x.nama])];
   const opMeja = mejaUrut().map(([id, m]) => `<option value="${esc(id)}">${esc(m.nama)}</option>`).join("");
   const opProd = prodList().map(([id, p]) => `<option value="${esc(id)}">${esc(p.nama)} · ${rp(p.harga)}</option>`).join("");
   let baris = [];
   sheet(`<h2>Transaksi susulan</h2>
-    <div class="small muted">Untuk transaksi yang sudah terjadi tapi belum masuk aplikasi, misalnya dicatat di kertas. Tanggal dan jamnya bisa kamu atur sendiri.</div>
+    <div class="small muted">Untuk transaksi yang sudah terjadi tapi belum masuk aplikasi, misalnya dicatat di kertas. ${own ? "Tercatat atas namamu, untuk hari ini. Jamnya bisa kamu atur." : "Tanggal dan jamnya bisa kamu atur sendiri."}</div>
     <div class="form">
-      <div class="two"><label>Tanggal<input class="field" id="sTgl" type="date" value="${dayKey()}" max="${dayKey()}"></label><label>Jam<input class="field" id="sJam" type="time" value="07:00"></label></div>
-      <label>Atas nama kasir<select class="field" id="sKasir">${staf.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("")}</select></label>
+      <div class="two"><label>Tanggal<input class="field" id="sTgl" type="date" value="${dayKey()}" max="${dayKey()}" ${own ? `min="${dayKey()}" disabled` : ""}></label><label>Jam<input class="field" id="sJam" type="time" value="${own ? jam(Date.now()) : "07:00"}"></label></div>
+      <label>Atas nama kasir<select class="field" id="sKasir" ${own ? "disabled" : ""}>${staf.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("")}</select></label>
       <div class="label">Sewa main (boleh dikosongkan)</div>
       <div class="two"><label>Meja<select class="field" id="sMeja"><option value="">Tanpa meja</option>${opMeja}</select></label><label>Lama main (menit)<input class="field num" id="sMenit" type="number" min="0" inputmode="numeric"></label></div>
       <label>Biaya sewa (Rp)<input class="field num" id="sSewa" type="number" min="0" step="500" inputmode="numeric"></label>
@@ -3466,7 +3468,7 @@ function formTrxSusulan() {
       };
       gambar();
       el.querySelector("#sOk").onclick = async ev => {
-        const tgl = el.querySelector("#sTgl").value, jm = el.querySelector("#sJam").value || "12:00", total = hitung();
+        const tgl = own ? dayKey() : el.querySelector("#sTgl").value, jm = el.querySelector("#sJam").value || "12:00", total = hitung();
         if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl)) { toast("Isi tanggalnya."); return; }
         const waktu = new Date(`${tgl}T${jm}:00`).getTime();
         if (isNaN(waktu)) { toast("Tanggal atau jam tidak valid."); return; }
@@ -3475,8 +3477,8 @@ function formTrxSusulan() {
         const kid = el.querySelector("#sKasir").value, knm = (staf.find(x => x[0] === kid) || [, "Pemilik"])[1], mid = el.querySelector("#sMeja").value, menit = Math.max(0, Math.round(Number(el.querySelector("#sMenit").value) || 0));
         const items = baris.map(b => itemTrx(b)), totalItem = baris.reduce((a, b) => a + b.harga * b.qty, 0);
         const trx = { tanggal: tgl, waktu, sumber: mid && MEJA[mid] ? MEJA[mid].nama : "Langsung", mejaId: mid || "", menit, paketMenit: 0, biayaMain: sewa(),
-          items, totalItem, total, diterima: total, metode: el.querySelector("#sMetode").value, oleh: MYID, kasir: knm, kasirId: kid ? kid : "pemilik", pelanggan: "", pelangganId: "",
-          susulan: true, dicatat: Date.now(), dicatatOleh: namaSaya() || "Pemilik", catatan: el.querySelector("#sCat").value.trim() };
+          items, totalItem, total, diterima: total, metode: el.querySelector("#sMetode").value, oleh: MYID, kasir: knm, kasirId: own ? kid : (kid ? kid : "pemilik"), pelanggan: "", pelangganId: "",
+          susulan: true, dicatat: Date.now(), dicatatOleh: namaSaya() || (own ? "Karyawan" : "Pemilik"), catatan: el.querySelector("#sCat").value.trim() };
         ev.target.disabled = true;
         try {
           await aman(() => Store.set("transaksi", Store.newId("t"), trx));
@@ -3486,6 +3488,134 @@ function formTrxSusulan() {
         } catch (e) { ev.target.disabled = false; }
       };
     });
+}
+
+/* ---------- Permintaan hapus transaksi & ubah transaksi ---------- */
+let PERM = {}, unsubPerm = null;
+const izinSusulan = () => isPemilik() || CFG.izinSusulan !== false;
+const permTrx = id => Object.entries(PERM).find(([, p]) => p.trxId === id);
+function tandaiPerm() { const n = isPemilik() ? Object.keys(PERM).length : 0, d = $("#navLap"); if (d) { d.hidden = !n; d.textContent = n; } }
+function langgananPerm() {
+  if (unsubPerm) { try { unsubPerm(); } catch (e) {} }
+  unsubPerm = Store.subscribe("permintaan", m => { PERM = m || {}; tandaiPerm(); if (tab === "laporan") renderLaporan(); }, [["status", "==", "menunggu"]]);
+}
+function htmlPerm() {
+  if (!isPemilik()) return "";
+  const l = Object.entries(PERM).sort((x, y) => (x[1].waktu || 0) - (y[1].waktu || 0)); if (!l.length) return "";
+  return `<div class="notice" style="background:var(--bad-soft)"><b>${l.length} permintaan hapus transaksi menunggu izinmu</b></div>
+    <div class="list">${l.map(([id, p]) => `<button class="li tap" data-perm="${esc(id)}"><span class="mono small muted">${esc(String(p.tanggal || "").slice(8))}/${esc(String(p.tanggal || "").slice(5, 7))} ${jam(p.waktuTrx || 0)}</span><span class="grow"><span class="t1" style="display:block">${esc(p.sumber)} · ${rp(p.total)}</span><span class="t2">${esc(p.nama)}: ${esc(p.alasan)}</span></span></button>`).join("")}</div>`;
+}
+/* kembalikan stok memakai nama barang yang sama persis (rincian transaksi tidak menyimpan ID produk) */
+async function kembalikanStok(items) {
+  let n = 0;
+  for (const it of items || []) { const e = Object.entries(PROD).find(([, x]) => x.nama === it.nama); if (e) { await ubahStok(e[0], Number(it.qty) || 0).catch(() => {}); n++; } }
+  return n;
+}
+function formMintaHapus(id, t) {
+  if (perluLogin()) return;
+  sheet(`<h2>Minta hapus transaksi</h2>
+    <div class="small muted">${esc(t.sumber)} · ${jam(t.waktu)} · ${rp(t.total)}. Transaksi baru dihapus setelah pemilik menyetujui.</div>
+    <div class="form"><label>Alasan<input class="field" id="mAlasan" maxlength="120" placeholder="mis. salah input, pelanggan batal"></label>
+      <button class="btn primary block" id="mKirim">Kirim permintaan</button><button class="btn ghost block" data-close>Batal</button></div>`, el => {
+    el.querySelector("#mKirim").onclick = async ev => {
+      const alasan = el.querySelector("#mAlasan").value.trim();
+      if (alasan.length < 3) { toast("Tulis alasannya dulu."); return; }
+      if (permTrx(id)) { toast("Permintaan untuk transaksi ini sudah dikirim."); tutup(); return; }
+      ev.target.disabled = true;
+      try {
+        await aman(() => Store.set("permintaan", Store.newId("q"), { trxId: id, tanggal: t.tanggal, waktuTrx: t.waktu, sumber: t.sumber, total: t.total, metode: t.metode || "tunai",
+          items: (t.items || []).map(i => ({ nama: i.nama, qty: i.qty, harga: i.harga })), kasirTrx: t.kasir || "", alasan, nama: namaSaya() || "Karyawan", oleh: MYID, waktu: Date.now(), status: "menunggu" }));
+        tutup(); toast("Permintaan dikirim. Menunggu izin pemilik.", 3500);
+      } catch (e) { ev.target.disabled = false; }
+    };
+  });
+}
+function detailPerm(id) {
+  const p = PERM[id]; if (!p || !isPemilik()) return;
+  sheet(`<h2>Permintaan hapus transaksi</h2>
+    <div class="muted small">Diajukan ${esc(p.nama)} · ${jam(p.waktu)}</div>
+    <div class="list" style="padding:4px 14px">
+      <div class="totline"><span>${esc(p.sumber)} · ${esc(p.tanggal)} ${jam(p.waktuTrx || 0)}</span><span class="num">${rp(p.total)}</span></div>
+      ${(p.items || []).map(i => `<div class="totline small muted"><span>${i.qty}× ${esc(i.nama)}</span><span class="num">${rp(i.harga * i.qty)}</span></div>`).join("")}
+      <div class="totline small muted"><span>Dibayar via</span><span>${esc(METODE[p.metode] || "Tunai")}</span></div>
+    </div>
+    <div class="notice"><b>Alasan:</b> ${esc(p.alasan)}</div>
+    ${(p.items || []).length ? `<label class="toggle"><input type="checkbox" id="pStok" checked><span><b>Kembalikan stok barang</b><br><span class="small muted">Dicocokkan dengan nama barang di Stok.</span></span></label>` : ""}
+    <button class="btn danger block" id="pYa">Setujui dan hapus transaksi</button>
+    <button class="btn block" id="pNo">Tolak permintaan</button>
+    <button class="btn ghost block" data-close>Tutup</button>`, el => {
+    el.querySelector("#pYa").onclick = async ev => {
+      ev.target.disabled = true;
+      try {
+        const ada = (await Store.get("transaksi", [["tanggal", "==", p.tanggal]]))[p.trxId];
+        await aman(async () => {
+          if (ada) { await Store.del("transaksi", p.trxId); const c = el.querySelector("#pStok"); if (c && c.checked) await kembalikanStok(p.items); }
+          await Store.update("permintaan", id, { status: "disetujui", diputus: Date.now(), diputusOleh: namaSaya() || "Pemilik" });
+        });
+        if (p.tanggal < hariIni) hitungRekap(p.tanggal).catch(() => {});
+        tutup(); toast(ada ? "Transaksi dihapus" : "Transaksi sudah tidak ada. Permintaan ditutup."); muatLaporan();
+      } catch (e) { ev.target.disabled = false; }
+    };
+    el.querySelector("#pNo").onclick = async ev => {
+      ev.target.disabled = true;
+      try { await aman(() => Store.update("permintaan", id, { status: "ditolak", diputus: Date.now(), diputusOleh: namaSaya() || "Pemilik" })); tutup(); toast("Permintaan ditolak"); }
+      catch (e) { ev.target.disabled = false; }
+    };
+  });
+}
+function formUbahTrx(id, t) {
+  if (!isPemilik() || perluLogin()) return;
+  const staf = [["", "Pemilik"], ...Object.entries(KARY).filter(([, x]) => x.aktif !== false).map(([i, x]) => [i, x.nama])];
+  if (t.kasir && !staf.some(x => x[1] === t.kasir)) staf.push([t.kasirId || "", t.kasir]);
+  const sel0 = Math.max(0, staf.findIndex(x => x[1] === t.kasir)), jm0 = jam(t.waktu), online = t.metode === "online";
+  sheet(`<h2>Ubah transaksi</h2>
+    <div class="small muted">${esc(t.sumber)} · ${rp(t.total)}. Isi barang dan total tidak bisa diubah. Kalau salah input barang, hapus transaksinya lalu catat ulang.</div>
+    <div class="form">
+      <div class="two"><label>Tanggal<input class="field" id="uTgl" type="date" value="${esc(t.tanggal)}" max="${dayKey()}"></label><label>Jam<input class="field" id="uJam" type="time" value="${jm0}"></label></div>
+      <label>Kasir<select class="field" id="uKasir">${staf.map(([i, n], ix) => `<option value="${esc(i)}" ${ix === sel0 ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+      <label>Dibayar dengan<select class="field" id="uMetode" ${online ? "disabled" : ""}>${online ? `<option value="online" selected>Aplikasi online</option>` : ["tunai", "qris", "transfer"].map(m => `<option value="${m}" ${(t.metode || "tunai") === m ? "selected" : ""}>${METODE[m]}</option>`).join("")}</select></label>
+      <label>Pelanggan<input class="field" id="uPel" value="${esc(t.pelanggan || "")}" placeholder="Boleh kosong"></label>
+      <label>Catatan<input class="field" id="uCat" value="${esc(t.catatan || "")}" placeholder="Boleh kosong"></label>
+      <button class="btn primary block" id="uOk">Simpan perubahan</button><button class="btn ghost block" data-close>Batal</button>
+    </div>`, el => {
+    el.querySelector("#uOk").onclick = async ev => {
+      const tgl = el.querySelector("#uTgl").value, jm = el.querySelector("#uJam").value || jm0;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl)) { toast("Isi tanggalnya."); return; }
+      const waktu = new Date(`${tgl}T${jm}:00`).getTime();
+      if (isNaN(waktu)) { toast("Tanggal atau jam tidak valid."); return; }
+      if (waktu > Date.now() + 60000) { toast("Tanggal dan jam tidak boleh di masa depan."); return; }
+      const sel = el.querySelector("#uKasir"), kid = sel.value, knm = sel.options[sel.selectedIndex].text, metode = online ? "online" : el.querySelector("#uMetode").value, pel = el.querySelector("#uPel").value.trim();
+      const patch = { tanggal: tgl, waktu, kasir: knm, kasirId: kid || "pemilik", metode, pelanggan: pel, catatan: el.querySelector("#uCat").value.trim(), diubah: Date.now(), diubahOleh: namaSaya() || "Pemilik" };
+      if (pel !== (t.pelanggan || "")) patch.pelangganId = "";
+      if (metode !== (t.metode || "tunai") && metode !== "tunai") patch.diterima = t.total;
+      ev.target.disabled = true;
+      try {
+        await aman(() => Store.update("transaksi", id, patch));
+        for (const d of new Set([t.tanggal, tgl])) if (d < hariIni) await hitungRekap(d).catch(() => {});
+        tutup(); toast("Transaksi diubah"); muatLaporan();
+      } catch (e) { ev.target.disabled = false; }
+    };
+  });
+}
+function formHapusTrx(id, t) {
+  sheet(`<h2>Hapus transaksi?</h2>
+    <div class="small muted">${esc(t.sumber)} · ${jam(t.waktu)} · ${rp(t.total)}. Transaksi hilang dari laporan.</div>
+    ${(t.items || []).length ? `<label class="toggle"><input type="checkbox" id="hStok" checked><span><b>Kembalikan stok barang</b><br><span class="small muted">Dicocokkan dengan nama barang di Stok.</span></span></label>` : ""}
+    <button class="btn danger block" id="hYa">Hapus</button><button class="btn ghost block" id="hNo">Batal</button>`, el => {
+    el.querySelector("#hNo").onclick = () => detailTrx(id);
+    el.querySelector("#hYa").onclick = async ev => {
+      ev.target.disabled = true;
+      try {
+        await aman(async () => {
+          await Store.del("transaksi", id);
+          const c = el.querySelector("#hStok"); if (c && c.checked) await kembalikanStok(t.items);
+          const pm = permTrx(id); if (pm) await Store.update("permintaan", pm[0], { status: "disetujui", diputus: Date.now(), diputusOleh: namaSaya() || "Pemilik" });
+        });
+        if (t.tanggal < hariIni) hitungRekap(t.tanggal).catch(() => {});
+        tutup(); toast("Transaksi dihapus");
+      } catch (e) { ev.target.disabled = false; }
+    };
+  });
 }
 
 function agregat(list) {
@@ -3566,7 +3696,7 @@ function renderLaporan() {
   $("#periodeNav").hidden = !penuh; $("#periodeChips").hidden = false;
   if (!penuh) $("#periodeChips").innerHTML = `<div class="notice" style="width:100%">Kamu masuk sebagai <b>${esc(namaSaya() || "karyawan")}</b> (karyawan), jadi hanya laporan hari ini yang tampil. Laporan harian, mingguan, bulanan, tahunan, dan pilih tanggal hanya untuk Pemilik. Ketuk nama di pojok kanan atas, pilih <b>Ganti kasir / keluar</b>, lalu masuk sebagai Pemilik.</div>`;
   $("#customRange").hidden = !penuh || periode !== "custom";
-  $("#addKeluar").hidden = !izin("izinKeluar"); $("#addTrx").hidden = !isPemilik();
+  $("#addKeluar").hidden = !izin("izinKeluar"); $("#addTrx").hidden = !izinSusulan();
   if (penuh) {
     $("#periodeChips").innerHTML = [["hari", "Harian"], ["minggu", "Mingguan"], ["bulan", "Bulanan"], ["tahun", "Tahunan"], ["custom", "Pilih tanggal"]]
       .map(([k, l]) => `<button class="chip" data-per="${k}" aria-pressed="${periode === k}">${l}</button>`).join("");
@@ -3592,7 +3722,7 @@ function renderLaporan() {
   LAP.hasil = { a, b, label, penuh, masuk, perHari, kel, biaya, belanja, tabung, labaKotor, laba, sisaKas, trxList };
   const caraBayar = `Tunai ${rp(masuk.tunai)} · QRIS ${rp(masuk.qris)}${masuk.transfer ? " · Transfer " + rp(masuk.transfer) : ""}${masuk.online ? " · Online " + rp(masuk.online - masuk.komisi) + " bersih" : ""}`;
 
-  let html = `<button class="btn block" data-cetaklap>Cetak laporan</button>`;
+  let html = htmlPerm() + `<button class="btn block" data-cetaklap>Cetak laporan</button>`;
   if (penuh) html += `<button class="btn ghost block" style="margin-top:8px" data-excel><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download laporan Excel</button>`;
   if (penuh) {
     html += `
@@ -3705,6 +3835,7 @@ function renderLaporan() {
   box.innerHTML = html;
 }
 $("#lapIsi").onclick = e => {
+  const pq = e.target.closest("[data-perm]"); if (pq) { detailPerm(pq.dataset.perm); return; }
   const t = e.target.closest("[data-trx]"); if (t) { detailTrx(t.dataset.trx); return; }
   const k = e.target.closest("[data-kel]"); if (k) { formKeluar(k.dataset.kel); return; }
   if (e.target.closest("[data-addk]")) formKeluar(null);
@@ -3897,18 +4028,16 @@ function detailTrx(id) {
     </div>
     <button class="btn primary block" id="cetakNota">Cetak nota</button>
     <button class="btn ghost block" data-close>Tutup</button>
-    ${isPemilik() ? '<button class="btn danger block" id="hapusTrx">Hapus transaksi (koreksi)</button>' : ""}`, el => {
+    ${(() => { const pm = permTrx(id); return isPemilik()
+      ? (pm ? `<div class="notice" style="background:var(--bad-soft)"><b>${esc(pm[1].nama)} meminta hapus:</b> ${esc(pm[1].alasan)}</div>` : "") + '<button class="btn block" id="ubahTrx">Ubah transaksi</button><button class="btn danger block" id="hapusTrx">Hapus transaksi</button>'
+      : (pm ? '<div class="notice">Permintaan hapus sudah dikirim. Menunggu izin pemilik.</div><button class="btn ghost block" id="batalMinta">Batalkan permintaan</button>' : '<button class="btn danger block" id="mintaHapus">Minta hapus (perlu izin pemilik)</button>'); })()}`, el => {
       if (t.kasir) el.querySelector("#kasirNm").textContent = " · Kasir: " + t.kasir;
       else namaKasir(t.oleh).then(n => { const s = el.querySelector("#kasirNm"); if (s && n) s.textContent = " · Kasir: " + n; });
       el.querySelector("#cetakNota").onclick = () => bukaNota(t);
-      const h = el.querySelector("#hapusTrx");
-      if (h) h.onclick = async () => {
-        if (await konfirmasi("Hapus transaksi ini dari laporan? Stok tidak dikembalikan otomatis.", "Hapus")) {
-          await aman(() => Store.del("transaksi", id));
-          if (t.tanggal < hariIni) hitungRekap(t.tanggal).catch(() => {});
-          tutup(); toast("Transaksi dihapus");
-        } else detailTrx(id);
-      };
+      const h = el.querySelector("#hapusTrx"); if (h) h.onclick = () => formHapusTrx(id, t);
+      const ub = el.querySelector("#ubahTrx"); if (ub) ub.onclick = () => formUbahTrx(id, t);
+      const mh = el.querySelector("#mintaHapus"); if (mh) mh.onclick = () => formMintaHapus(id, t);
+      const bm = el.querySelector("#batalMinta"); if (bm) bm.onclick = async () => { const pm = permTrx(id); if (!pm) return; try { await aman(() => Store.update("permintaan", pm[0], { status: "dibatalkan", diputus: Date.now() })); tutup(); toast("Permintaan dibatalkan"); } catch (e) {} };
     });
 }
 function formKeluar(id) {
@@ -4287,7 +4416,7 @@ function renderPengaturan(paksa) {
   const qs = $("#qrisStatus"); const info = cekQris(CFG.qrisData);
   qs.textContent = info ? `✓ Nominal otomatis aktif${info.nama ? " · " + info.nama : ""}` : CFG.qrisImg ? "Gambar terpasang, kode belum terbaca: pelanggan mengetik nominal sendiri." : "Belum ada QRIS.";
   qs.style.color = info ? "var(--ok)" : "var(--muted)";
-  $("#izProduk").checked = !!CFG.izinProduk; $("#izKeluar").checked = !!CFG.izinKeluar; $("#izLaporan").checked = !!CFG.izinLaporan; $("#izRelasi").checked = CFG.izinRelasi !== false;
+  $("#izProduk").checked = !!CFG.izinProduk; $("#izKeluar").checked = !!CFG.izinKeluar; $("#izLaporan").checked = !!CFG.izinLaporan; $("#izRelasi").checked = CFG.izinRelasi !== false; $("#izSusulan").checked = CFG.izinSusulan !== false;
   const list = mejaUrut();
   $("#aturMeja").innerHTML = list.length ? list.map(([id, m]) => `
     <div class="li"><div class="grow"><div class="t1">${esc(m.nama)}</div><div class="t2 num">${m.tarif ? "Tarif khusus " + rp(m.tarif) + "/jam" : "Tarif standar"} · ${m.status === "main" ? "sedang main" : "kosong"}</div></div>
@@ -4347,7 +4476,7 @@ $("#cfSimpan").onclick = async () => {
   await simpanCfg({ nama: $("#cfNama").value.trim() || "Rental PS", tarif: Number($("#cfTarif").value) || 0, blok: Number($("#cfBlok").value) || 15, alamat: $("#cfAlamat").value.trim(), telp: $("#cfTelp").value.trim() });
   toast("Pengaturan tersimpan");
 };
-[["#izProduk", "izinProduk"], ["#izKeluar", "izinKeluar"], ["#izLaporan", "izinLaporan"], ["#izRelasi", "izinRelasi"]].forEach(([sel, k]) => {
+[["#izProduk", "izinProduk"], ["#izKeluar", "izinKeluar"], ["#izLaporan", "izinLaporan"], ["#izRelasi", "izinRelasi"], ["#izSusulan", "izinSusulan"]].forEach(([sel, k]) => {
   $(sel).onchange = async e => { try { await simpanCfg({ [k]: e.target.checked }); toast("Hak akses karyawan disimpan"); } catch (err) { e.target.checked = !e.target.checked; } };
 });
 $("#nSimpan").onclick = async () => {
@@ -4566,6 +4695,7 @@ function gantiTab(t) {
 }
 document.querySelector("nav.tabs").onclick = e => { const b = e.target.closest("[data-tab]"); if (b) gantiTab(b.dataset.tab); };
 function renderSemua() {
+  tandaiPerm();
   if (tab === "meja") renderMeja();
   if (tab === "kasir") renderKasir(); else renderCart();
   if (tab === "stok") renderStok(); else { const low = Object.values(PROD).filter(p => (Number(p.stok)||0) <= (Number(p.stokMin)||0)).length; const nd = $("#navStok"); nd.hidden = !low; nd.textContent = low; }
@@ -4578,6 +4708,7 @@ function renderSemua() {
 function langgananHariIni() {
   if (unsubHari) unsubHari();
   unsubHari = Store.subscribe("transaksi", m => { TRX_HARI = m || {}; if (tab === "laporan") renderLaporan(); }, [["tanggal", "==", hariIni]]);
+  langgananPerm();
 }
 async function backfillRekap() {
   const kemarin = geser(hariIni, -1), awal = geser(hariIni, -7);
