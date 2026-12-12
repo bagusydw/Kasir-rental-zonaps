@@ -240,6 +240,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
 .sheet{background:var(--bg);width:100%;max-width:640px;max-height:88%;overflow:auto;border-radius:20px 20px 0 0;
   padding-left:max(18px,env(safe-area-inset-left,0px));padding-right:max(18px,env(safe-area-inset-right,0px));padding-block:16px calc(20px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:14px}
 @media(min-width:700px){.overlay{align-items:center}.sheet{border-radius:20px;max-height:85%}}
+.sheet>*{flex-shrink:0}
 .sheet .grab{width:40px;height:4px;border-radius:4px;background:var(--line);align-self:center}
 .totline{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:6px 0}
 .totline.grand{border-top:1px solid var(--line);padding-top:10px;font-family:var(--f-display);font-size:18px;font-weight:700}
