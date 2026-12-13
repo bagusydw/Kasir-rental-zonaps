@@ -294,7 +294,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
   <!-- STOK -->
   <section class="view" id="v-stok" hidden>
     <div class="spread"><h2>Stok</h2><div class="row" style="flex-wrap:nowrap"><button class="btn" id="katKelola">Kategori</button><button class="btn primary" id="addProd">+ Produk</button></div></div>
-    <input class="field" id="cariStok" placeholder="Cari produk atau scan barcode" autocomplete="off">
+    <div class="inputbar"><input class="field" id="cariStok" placeholder="Cari produk atau scan barcode" autocomplete="off"><button class="icon-btn" id="camStok" title="Scan barcode dari kamera" aria-label="Scan barcode dari kamera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M11 8v8M14 8v8M17 8v8"/></svg></button></div>
     <div class="chips" id="stokChips"></div>
     <div class="row" style="flex-wrap:nowrap">
       <label class="small muted" for="stokSort" style="white-space:nowrap">Urutkan</label>
@@ -334,6 +334,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <div class="chips" id="aturChips"></div>
     <div id="a-pengaturan" class="view">
     <h2>Pengaturan</h2>
+    <div class="small muted" id="verInfo">Versi aplikasi: 13 Des 2026 jam 13.50 (sisa tunai + modal awal)</div>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
     <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
@@ -2054,18 +2055,10 @@ async function tutupShift(id, pindah) {
 function shiftTeks(sh, sementara) {
   const { w, g, tengah, kk, uang } = tulisan(), R = sh.ringkasan || {}, tg = new Date(sh.buka), t = x => Number(x) || 0;
   const L = [tengah((CFG.nama || "Rental PS").toUpperCase()), tengah(sementara ? "LAPORAN SHIFT (SEMENTARA)" : "LAPORAN SHIFT"), g,
-    kk("Kasir", sh.kasir || "-"), kk("Tanggal", `${pad2(tg.getDate())}/${pad2(tg.getMonth() + 1)}/${tg.getFullYear()}`), kk("Buka", jam(sh.buka)), kk("Tutup", sementara ? "belum" : jam(sh.tutup)), g,
-    kk("Transaksi", String(R.trx || 0)), "PENJUALAN", kk(" Tunai", uang(R.tunai)), kk(" QRIS", uang(R.qris)), kk(" Transfer", uang(R.transfer))];
-  if (t(R.online)) { L.push(kk(" Online (kotor)", uang(R.online))); if (t(R.komisi)) L.push(kk(" Komisi aplikasi", "-" + uang(R.komisi))); }
-  L.push(kk("TOTAL PENJUALAN", uang(R.total)), g, "PENGELUARAN");
-  const kl = Array.isArray(sh.keluarList) ? sh.keluarList : [];
-  for (const x of kl) L.push(kk(" " + x.k, uang(x.j)));
-  L.push(kk("TOTAL PENGELUARAN", uang(sh.keluarKas)), g, "KAS DI LACI", kk(" Modal awal", uang(sh.modal)), kk(" + Tunai masuk", uang(R.tunai)), kk(" - Pengeluaran", uang(sh.keluarKas)),
-    kk("Seharusnya di laci", uang(sh.harapan)));
-  if (sementara || sh.uangFisik === undefined) L.push(kk("Uang hasil hitung", "belum dihitung"));
-  else { const d = t(sh.selisih); L.push(kk("Uang hasil hitung", uang(sh.uangFisik)), kk("Selisih", (d > 0 ? "+" : d < 0 ? "-" : "") + uang(Math.abs(d)) + (d === 0 ? " (pas)" : d > 0 ? " (lebih)" : " (kurang)"))); }
-  if (sh.catatan) { L.push(g); for (const p of bungkus("Catatan: " + sh.catatan, w)) L.push(p); }
-  L.push(g, tengah(sementara ? "Belum ditutup" : "Shift ditutup " + jam(sh.tutup)));
+    kk("Kasir", sh.kasir || "-"), kk("Tanggal", `${pad2(tg.getDate())}/${pad2(tg.getMonth() + 1)}/${tg.getFullYear()}`), kk("Jam", jam(sh.buka) + " - " + (sementara ? "sekarang" : jam(sh.tutup))), g,
+    kk("TOTAL UANG MASUK", uang(R.total)), kk(" QRIS", uang(R.qris)), kk(" Transfer", uang(R.transfer))];
+  if (t(R.online)) L.push(kk(" Online", uang(R.online)));
+  L.push(g, kk("Modal awal", uang(sh.modal)), kk("Tunai", uang(R.tunai)), kk("Pengeluaran", "-" + uang(sh.keluarKas)), g, kk("SISA TUNAI", uang(t(sh.modal) + t(R.tunai) - t(sh.keluarKas))));
   return L.join("\n");
 }
 const SERAH_KEY = "rentalps-serah";
@@ -2306,7 +2299,7 @@ function formBayar(totalAsli, judul, onOk, opt) {
     <h2>Pembayaran</h2><div class="muted small">${esc(judul)}</div>
     ${dkRp ? `<div class="totline small muted"><span>Subtotal</span><span class="num">${rp(totalAsli)}</span></div><div class="totline"><span>Diskon ${esc(dkLabel)}</span><b class="num out-c">− ${rp(dkRp)}</b></div>` : ""}
     <div class="totline grand"><span>${dkRp ? "Total bayar" : "Total"}</span><span class="num">${rp(total)}</span></div>
-    ${izinDiskon() ? (dkBuka ? `<div class="list" style="padding:12px;display:flex;flex-direction:column;gap:10px">
+    ${izinDiskon() ? (dkBuka ? `<div style="padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface);display:flex;flex-direction:column;gap:10px;flex:none">
       <div class="label">Diskon</div>
       <div class="seg" id="dkJenis" style="grid-template-columns:repeat(2,minmax(0,1fr))"><button type="button" data-j="rp" aria-pressed="${dkJenis === "rp"}">Rupiah (Rp)</button><button type="button" data-j="persen" aria-pressed="${dkJenis === "persen"}">Persen (%)</button></div>
       <div class="chips">${(dkJenis === "persen" ? [5, 10, 15, 20, 50] : [1000, 2000, 5000, 10000]).map(v => `<button class="chip" type="button" data-dkq="${v}">${dkJenis === "persen" ? v + "%" : rp(v)}</button>`).join("")}</div>
@@ -3265,6 +3258,15 @@ function bukaKulakan() {
 }
 $("#stokChips").onclick = e => { const b = e.target.closest("[data-sk]"); if (b) { stokFilter = b.dataset.sk; renderStok(); } };
 $("#cariStok").oninput = renderStok;
+$("#camStok").onclick = async () => {
+  const ok = await scanKamera(k => {
+    const pid = cariBarcode(k);
+    if (pid) { $("#cariStok").value = PROD[pid].nama; renderStok(); toast(`${PROD[pid].nama}: stok ${PROD[pid].stok}`, 3500); }
+    else if (izin("izinProduk")) formProduk(null, k);
+    else { $("#cariStok").value = k; renderStok(); toast(`Barcode ${k} belum terdaftar.`, 3500); }
+  });
+  if (!ok) $("#camFile").click();
+};
 $("#cariStok").onkeydown = e => { if (e.key === "Enter") { const pid = cariBarcode(e.target.value); if (pid && izin("izinProduk")) { e.target.value = ""; formProduk(pid); } } };
 $("#stokList").onclick = async e => {
   const ed = e.target.closest("[data-edit]"); if (ed) { if (izin("izinProduk")) formProduk(ed.dataset.edit); else toast("Ubah produk hanya bisa oleh pemilik."); return; }
