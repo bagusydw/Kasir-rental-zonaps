@@ -334,7 +334,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <div class="chips" id="aturChips"></div>
     <div id="a-pengaturan" class="view">
     <h2>Pengaturan</h2>
-    <div class="small muted" id="verInfo">Versi aplikasi: 13 Des 2026 jam 18.10 (shift otomatis)</div>
+    <div class="small muted" id="verInfo">Versi aplikasi: 14 Des 2026 jam 10.00 (meja nongkrong)</div>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
     <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
@@ -436,7 +436,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
       <button class="btn ghost" id="arsipBtn">Hapus rincian transaksi &gt; 6 bulan</button>
     </div>
     </div>
-    <div class="spread"><h3>Daftar meja</h3><button class="btn" id="tambahMeja">+ Tambah meja</button></div>
+    <div class="spread"><h3>Daftar meja</h3><div class="row" style="gap:6px"><button class="btn" id="tambahMeja">+ Tambah meja</button><button class="btn" id="tambahNgk">+ Meja nongkrong</button></div></div>
     <div class="list" id="aturMeja"></div>
     <div class="list" style="padding:16px">
       <h3 style="margin-bottom:8px">Cara input pesanan</h3>
@@ -1977,7 +1977,7 @@ function setSync(cls, txt) { const s = $("#sync"); s.className = "sync " + cls; 
 /* ---------- billing ---------- */
 const tarifMeja = m => Number(m.tarif) || Number(CFG.tarif) || 0;
 function tagihan(m, now = Date.now()) {
-  if (m.status !== "main" || !m.mulai) return { menit: 0, tagihMenit: 0, biaya: 0, sisa: null };
+  if (m.tipe === "nongkrong" || m.status !== "main" || !m.mulai) return { menit: 0, tagihMenit: 0, biaya: 0, sisa: null };
   const menit = Math.max(0, (now - m.mulai) / 60000);
   const blok = Math.max(1, Number(CFG.blok) || 15);
   let tagihMenit = Math.max(blok, Math.ceil(menit / blok) * blok);
@@ -1986,7 +1986,8 @@ function tagihan(m, now = Date.now()) {
   return { menit, tagihMenit, biaya: Math.round(tagihMenit / 60 * tarifMeja(m)), sisa };
 }
 const totalPesanan = arr => (arr || []).reduce((a, it) => it.lunas ? a : a + it.harga * it.qty, 0);
-const mejaUrut = () => Object.entries(MEJA).sort((a, b) => (a[1].no || 0) - (b[1].no || 0));
+const isNgk = m => !!m && m.tipe === "nongkrong";
+const mejaUrut = () => Object.entries(MEJA).sort((a, b) => (isNgk(a[1]) ? 1 : 0) - (isNgk(b[1]) ? 1 : 0) || (a[1].no || 0) - (b[1].no || 0));
 
 /* ---------- sound when paket habis ---------- */
 let actx = null; const sudahBunyi = new Set();
@@ -2119,7 +2120,8 @@ function renderMeja() {
   const list = mejaUrut();
   $("#tarifInfo").textContent = `Tarif ${rp(CFG.tarif)}/jam`;
   if (!list.length) { g.innerHTML = `<div class="empty" style="grid-column:1/-1">${loaded.meja ? "Belum ada meja. Tambahkan di tab Atur." : "Memuat daftar meja…"}</div>`; tickMeja(); return; }
-  g.innerHTML = list.map(([id, m]) => `
+  let sudahHead = false;
+  g.innerHTML = list.map(([id, m]) => (isNgk(m) && !sudahHead ? (sudahHead = true, `<div class="label" style="grid-column:1/-1;margin-top:6px">Tempat nongkrong (tanpa tarif waktu)</div>`) : "") + `
     <button class="meja" data-meja="${esc(id)}">${PAD_SVG}
       <span class="no">${esc(m.nama || "Meja " + m.no)}</span>
       ${m.status === "main" && m.pelanggan ? `<span class="pel">${esc(m.pelanggan)}</span>` : ""}
@@ -2133,14 +2135,18 @@ function tickMeja() {
   const now = Date.now(); let main = 0, kosong = 0, jalan = 0;
   for (const [id, m] of Object.entries(MEJA)) {
     const t = tagihan(m, now);
-    if (m.status === "main") { main++; jalan += t.biaya + totalPesanan(m.pesanan); } else kosong++;
+    if (m.status === "main") { if (!isNgk(m)) main++; jalan += t.biaya + totalPesanan(m.pesanan); } else if (!isNgk(m)) kosong++;
     const el = document.querySelector(`[data-meja="${CSS.escape(id)}"]`);
     if (!el) continue;
     el.classList.toggle("main", m.status === "main");
     el.classList.toggle("hampir", m.status === "main" && t.sisa !== null && t.sisa > 0 && t.sisa <= 10);
     el.classList.toggle("habis", m.status === "main" && t.sisa !== null && t.sisa <= 0);
     const st = el.querySelector("[data-st]"), tm = el.querySelector("[data-time]"), bl = el.querySelector("[data-bill]");
-    if (m.status === "main") {
+    if (isNgk(m) && m.status === "main") {
+      const n = (m.pesanan || []).reduce((a, i) => i.lunas ? a : a + i.qty, 0), adaLunas = (m.pesanan || []).some(i => i.lunas);
+      st.textContent = "Terisi"; tm.textContent = "Sejak " + jam(m.mulai);
+      bl.textContent = (n ? rp(totalPesanan(m.pesanan)) + ` · ${n} pesanan` : "Belum ada pesanan") + (adaLunas ? " · sebagian lunas" : "");
+    } else if (m.status === "main") {
       if (t.sisa !== null) {
         st.textContent = t.sisa <= 0 ? "Waktu habis" : `Paket ${m.paketMenit / 60} jam`;
         tm.textContent = t.sisa > 0 ? durasi(t.sisa) : "+" + durasi(-t.sisa);
@@ -2148,7 +2154,7 @@ function tickMeja() {
       } else { st.textContent = "Main"; tm.textContent = durasi(t.menit); }
       const n = (m.pesanan || []).reduce((a, i) => i.lunas ? a : a + i.qty, 0), adaLunas = (m.pesanan || []).some(i => i.lunas);
       bl.textContent = rp(t.biaya + totalPesanan(m.pesanan)) + (n ? ` · ${n} pesanan` : "") + (adaLunas ? " · sebagian lunas" : "");
-    } else { st.textContent = "Kosong"; tm.textContent = "—"; bl.textContent = "Siap dipakai"; }
+    } else { st.textContent = "Kosong"; tm.textContent = "—"; bl.textContent = isNgk(m) ? "Siap ditempati" : "Siap dipakai"; }
   }
   $("#sMain").textContent = main; $("#sKosong").textContent = kosong; $("#sJalan").textContent = rp(jalan);
 }
@@ -2157,6 +2163,22 @@ $("#mejaGrid").addEventListener("click", e => { const b = e.target.closest("[dat
 function bukaMeja(id) {
   if (perluLogin()) return;
   const m = MEJA[id]; if (!m) return;
+  if (m.status !== "main" && isNgk(m)) {
+    sheet(`
+      <h2>${esc(m.nama)}</h2>
+      <div class="muted small">Tempat nongkrong: tidak ada tarif waktu, hanya pesanan makanan dan minuman yang ditagih.</div>
+      <label class="form" style="gap:6px"><span class="label">Pelanggan (opsional)</span><input class="field" id="mPel" list="dlPel" placeholder="Nama pelanggan" autocomplete="off"></label>
+      <button class="btn play block" id="mulai">Buka meja</button>
+      <button class="btn ghost block" data-close>Tutup</button>`, el => {
+        el.querySelector("#mulai").onclick = async () => {
+          const pel = await pastikanPelanggan(el.querySelector("#mPel").value).catch(() => null);
+          await aman(() => Store.update("meja", id, { status: "main", mulai: Date.now(), paketMenit: 0, pesanan: [], pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" }));
+          tutup(); toast(`${m.nama} dibuka`);
+          if (MEJA[id]) { target = id; gantiTab("kasir"); }
+        };
+      });
+    return;
+  }
   if (m.status !== "main") {
     let paket = 0;
     const draw = () => sheet(`
@@ -2189,7 +2211,7 @@ function bukaMeja(id) {
       <div class="row" style="align-items:flex-end;gap:8px;margin:6px 0"><label class="form" style="gap:4px;flex:1"><span class="label">Pelanggan</span><input class="field" id="dPel" list="dlPel" placeholder="Pilih atau ketik nama baru" autocomplete="off" value="${esc(mm.pelanggan || "")}"></label><button class="btn" id="dPelOk">Simpan</button></div>
       <div id="dBaru" hidden style="margin:-2px 0 8px">${izinRel() ? `<label class="form" style="gap:4px"><span class="label">No. HP (opsional) · pelanggan baru akan disimpan</span><input class="field" id="dHp" type="tel" inputmode="tel" placeholder="08xxxxxxxxxx" autocomplete="off"></label>` : `<div class="small muted">Nama ini belum terdaftar dan tidak akan disimpan (tidak ada izin menambah pelanggan).</div>`}</div>
       <div class="list" style="padding:4px 14px">
-        <div class="totline"><span>Main ${esc(durasiPendek(t.menit))}${mm.paketMenit ? ` (paket ${mm.paketMenit/60} jam)` : ""}<br><span class="small muted">ditagih ${esc(durasiPendek(t.tagihMenit))} × ${rp(tarifMeja(mm))}/jam</span></span><b class="num">${rp(t.biaya)}</b></div>
+        ${isNgk(mm) ? "" : `<div class="totline"><span>Main ${esc(durasiPendek(t.menit))}${mm.paketMenit ? ` (paket ${mm.paketMenit/60} jam)` : ""}<br><span class="small muted">ditagih ${esc(durasiPendek(t.tagihMenit))} × ${rp(tarifMeja(mm))}/jam</span></span><b class="num">${rp(t.biaya)}</b></div>`}
       </div>
       <div class="spread"><h3>Pesanan</h3><button class="btn" id="tambahPesan">+ Tambah pesanan</button></div>
       ${ps.length ? `<div class="list">${ps.map((it, i) => `
@@ -2201,7 +2223,7 @@ function bukaMeja(id) {
       <div class="totline grand"><span>${sdh ? "Sisa tagihan" : "Total"}</span><span class="num">${rp(t.biaya + totalPesanan(ps))}</span></div>
       ${belum.length ? `<button class="btn block" id="bayarSbg">Bayar sebagian pesanan</button>` : ""}
       <button class="btn primary block" id="bayar">Bayar &amp; selesai</button>
-      <div class="row"><button class="btn ghost" style="flex:1" data-close>Tutup</button><button class="btn danger" style="flex:1" id="batal">Batalkan main</button></div>`,
+      <div class="row"><button class="btn ghost" style="flex:1" data-close>Tutup</button><button class="btn danger" style="flex:1" id="batal">${isNgk(mm) ? "Batalkan meja" : "Batalkan main"}</button></div>`,
     el => {
       const dp = el.querySelector("#dPel"), baru = () => { const n = dp.value.trim(); return !!n && !Object.values(PEL).some(x => norm(x.nama) === norm(n)); };
       dp.oninput = () => { el.querySelector("#dBaru").hidden = !baru(); };
@@ -2240,7 +2262,7 @@ function bayarMeja(id) {
   const m = MEJA[id]; const t = tagihan(m); const ps = m.pesanan || [];
   const belum = ps.filter(x => !x.lunas), sdh = ps.filter(x => x.lunas).reduce((a, x) => a + x.harga * x.qty, 0);
   const total = t.biaya + totalPesanan(ps);
-  formBayar(total, `${m.nama} · main ${durasiPendek(t.menit)}${sdh ? " · sisa tagihan" : ""}`, async (diterima, metode, pl) => {
+  formBayar(total, `${m.nama}${isNgk(m) ? "" : " · main " + durasiPendek(t.menit)}${sdh ? " · sisa tagihan" : ""}`, async (diterima, metode, pl) => {
     const pel = (pl && pl.nama) ? await pastikanPelanggan(pl.nama, pl.hp).catch(() => null) : null;
     const trx = { tanggal: dayKey(), waktu: Date.now(), sumber: m.nama, mejaId: id, mulai: m.mulai, menit: Math.round(t.menit), tagihMenit: t.tagihMenit, paketMenit: m.paketMenit || 0,
       biayaMain: t.biaya, items: belum.map(itemTrx), totalItem: totalPesanan(ps), total, diterima, metode, lunasSebelum: sdh || 0, oleh: MYID, kasir: namaSaya(), kasirId: (SESI && SESI.id) || MYID, pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" };
@@ -2656,9 +2678,9 @@ async function selesaiBayar(trx, pesan, cetak) {
 function prodList() { return Object.entries(PROD).sort((a, b) => (a[1].kategori || "").localeCompare(b[1].kategori || "") || a[1].nama.localeCompare(b[1].nama)); }
 function renderTargetSelect() {
   const sel = $("#target");
-  const aktif = mejaUrut().filter(([, m]) => m.status === "main");
-  if (target !== "langsung" && !onlineAktif() && !(MEJA[target] && MEJA[target].status === "main")) target = "langsung";
-  sel.innerHTML = `<option value="langsung">Beli langsung / angkringan</option>` + onlineList().map(o => `<option value="online:${esc(o.id)}">Pesanan ${esc(o.nama)}</option>`).join("") + aktif.map(([id, m]) => `<option value="${esc(id)}">Tagih ke ${esc(m.nama)}</option>`).join("");
+  const aktif = mejaUrut().filter(([, m]) => m.status === "main" || isNgk(m));
+  if (target !== "langsung" && !onlineAktif() && !(MEJA[target] && (MEJA[target].status === "main" || isNgk(MEJA[target])))) target = "langsung";
+  sel.innerHTML = `<option value="langsung">Beli langsung / angkringan</option>` + onlineList().map(o => `<option value="online:${esc(o.id)}">Pesanan ${esc(o.nama)}</option>`).join("") + aktif.map(([id, m]) => `<option value="${esc(id)}">${m.status === "main" ? "Tagih ke " : "Pesanan untuk "}${esc(m.nama)}</option>`).join("");
   sel.value = target;
 }
 $("#target").onchange = e => { target = e.target.value; renderKasir(); };
@@ -2739,7 +2761,9 @@ function itemsDariCart() { return Object.entries(cart).filter(([pid]) => PROD[pi
 const itemTrx = x => ({ nama: x.nama, kategori: x.kategori, harga: x.harga, hargaBeli: Number(x.hargaBeli) || 0, qty: x.qty });
 async function ubahStok(pid, delta) { const p = PROD[pid]; if (!p) return; if (Store.inc) await Store.inc("produk", pid, "stok", delta); else await Store.update("produk", pid, { stok: (Number(p.stok) || 0) + delta }); }
 async function simpanKeMeja() {
-  const id = target, m = MEJA[id]; if (!m || m.status !== "main") { toast("Meja itu sudah tidak aktif."); return; }
+  const id = target; let m = MEJA[id];
+  if (m && isNgk(m) && m.status !== "main") { await aman(() => Store.update("meja", id, { status: "main", mulai: Date.now(), paketMenit: 0, pesanan: [], pelanggan: "", pelangganId: "" })); m = { ...m, status: "main", pesanan: [] }; }
+  if (!m || m.status !== "main") { toast("Meja itu sudah tidak aktif."); return; }
   const arr = (m.pesanan || []).map(x => ({ ...x }));
   for (const it of itemsDariCart()) { const ada = arr.find(x => x.pid === it.pid && x.harga === it.harga && !x.lunas); if (ada) ada.qty += it.qty; else arr.push(it); }
   const items = itemsDariCart();
@@ -4486,7 +4510,7 @@ function formSupplier(id) {
 function renderPengaturan(paksa) {
   $("#aturPemilik").hidden = !isPemilik();
   $("#aturKaryawan").hidden = isPemilik();
-  $("#tambahMeja").hidden = !isPemilik();
+  $("#tambahMeja").hidden = !isPemilik(); $("#tambahNgk").hidden = !isPemilik();
   const fokus = document.activeElement && $("#v-atur").contains(document.activeElement) && document.activeElement.type !== "checkbox";
   if (!fokus || paksa) {
     $("#cfNama").value = CFG.nama || ""; $("#cfAlamat").value = CFG.alamat || ""; $("#cfTelp").value = CFG.telp || ""; $("#cfTarif").value = CFG.tarif ?? ""; $("#cfBlok").value = String(CFG.blok || 15);
@@ -4509,7 +4533,7 @@ function renderPengaturan(paksa) {
   $("#izProduk").checked = !!CFG.izinProduk; $("#izKeluar").checked = !!CFG.izinKeluar; $("#izLaporan").checked = !!CFG.izinLaporan; $("#izRelasi").checked = CFG.izinRelasi !== false; $("#izSusulan").checked = CFG.izinSusulan !== false; $("#izDiskon").checked = CFG.izinDiskon !== false;
   const list = mejaUrut();
   $("#aturMeja").innerHTML = list.length ? list.map(([id, m]) => `
-    <div class="li"><div class="grow"><div class="t1">${esc(m.nama)}</div><div class="t2 num">${m.tarif ? "Tarif khusus " + rp(m.tarif) + "/jam" : "Tarif standar"} · ${m.status === "main" ? "sedang main" : "kosong"}</div></div>
+    <div class="li"><div class="grow"><div class="t1">${esc(m.nama)}</div><div class="t2 num">${isNgk(m) ? "Tempat nongkrong (tanpa tarif)" : m.tarif ? "Tarif khusus " + rp(m.tarif) + "/jam" : "Tarif standar"} · ${m.status === "main" ? (isNgk(m) ? "terisi" : "sedang main") : "kosong"}</div></div>
       ${isPemilik() ? `<button class="btn ghost" data-ubahmeja="${esc(id)}">Ubah</button>` : ""}</div>`).join("") : `<div class="empty" style="border:0">Belum ada meja.</div>`;
 }
 $("#temaWarna").onclick = async e => { const b = e.target.closest("[data-warna]"); if (!b) return; CFG.warna = b.dataset.warna; terapkanTema(); renderPengaturan(); await simpanCfg({ warna: b.dataset.warna }).catch(() => {}); };
@@ -4632,9 +4656,14 @@ $("#arsipBtn").onclick = async e => {
   e.target.disabled = false;
 };
 $("#tambahMeja").onclick = async () => {
-  const no = Math.max(0, ...Object.values(MEJA).map(m => m.no || 0)) + 1;
+  const no = Math.max(0, ...Object.values(MEJA).filter(m => !isNgk(m)).map(m => m.no || 0)) + 1;
   await aman(() => Store.set("meja", "m" + pad2(no) + "-" + Date.now().toString(36).slice(-3), { no, nama: "Meja " + no, tarif: 0, status: "kosong", mulai: 0, paketMenit: 0, pesanan: [] }));
   toast(`Meja ${no} ditambahkan`);
+};
+$("#tambahNgk").onclick = async () => {
+  const n = Math.max(0, ...Object.values(MEJA).filter(isNgk).map(m => m.no - 1000 || 0)) + 1;
+  await aman(() => Store.set("meja", "n" + pad2(n) + "-" + Date.now().toString(36).slice(-3), { no: 1000 + n, nama: "Nongkrong " + n, tipe: "nongkrong", tarif: 0, status: "kosong", mulai: 0, paketMenit: 0, pesanan: [] }));
+  toast(`Nongkrong ${n} ditambahkan`);
 };
 $("#aturMeja").onclick = e => { const b = e.target.closest("[data-ubahmeja]"); if (b) formMeja(b.dataset.ubahmeja); };
 function formMeja(id) {
@@ -4643,12 +4672,12 @@ function formMeja(id) {
     <h2>Ubah ${esc(m.nama)}</h2>
     <div class="form">
       <label>Nama meja<input class="field" id="mNama" value="${esc(m.nama)}" placeholder="mis. Meja 1 / VIP 1"></label>
-      <label>Tarif khusus per jam (kosongkan = tarif standar ${rp(CFG.tarif)})<input class="field num" id="mTarif" type="number" inputmode="numeric" min="0" step="500" value="${m.tarif || ""}"></label>
+      ${isNgk(m) ? "" : `<label>Tarif khusus per jam (kosongkan = tarif standar ${rp(CFG.tarif)})<input class="field num" id="mTarif" type="number" inputmode="numeric" min="0" step="500" value="${m.tarif || ""}"></label>`}
       <button class="btn primary block" id="mSimpan">Simpan</button>
       <div class="row"><button class="btn ghost" style="flex:1" data-close>Batal</button><button class="btn danger" style="flex:1" id="mHapus" ${m.status === "main" ? "disabled" : ""}>Hapus meja</button></div>
     </div>`, el => {
       el.querySelector("#mSimpan").onclick = async () => {
-        await aman(() => Store.update("meja", id, { nama: el.querySelector("#mNama").value.trim() || m.nama, tarif: Number(el.querySelector("#mTarif").value) || 0 }));
+        await aman(() => Store.update("meja", id, { nama: el.querySelector("#mNama").value.trim() || m.nama, tarif: el.querySelector("#mTarif") ? Number(el.querySelector("#mTarif").value) || 0 : 0 }));
         tutup(); toast("Meja tersimpan");
       };
       el.querySelector("#mHapus").onclick = async () => { if (await konfirmasi(`Hapus ${m.nama}?`, "Hapus")) { await aman(() => Store.del("meja", id)); tutup(); } else formMeja(id); };
