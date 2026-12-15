@@ -338,7 +338,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <div class="chips" id="aturChips"></div>
     <div id="a-pengaturan" class="view">
     <h2>Pengaturan</h2>
-    <div class="small muted" id="verInfo">Versi aplikasi: 15 Des 2026 jam 16.00 (pilihan kasir)</div>
+    <div class="small muted" id="verInfo">Versi aplikasi: 15 Des 2026 jam 21.00 (shift: uang diambil, laporan per shift)</div>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
     <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
@@ -2017,7 +2017,7 @@ async function bukaShift(modalAwal) {
     <label class="form" style="gap:6px"><span class="label">Uang awal di laci (modal kas)</span><input class="field num" id="shModal" type="number" inputmode="numeric" min="0" placeholder="0" value="${modalAwal ?? ""}"></label>
     <div class="small muted" id="shHint"></div>
     <button class="btn primary block" id="shOk">Buka shift</button><button class="btn ghost block" data-close>Batal</button>`, el => {
-      Store.get("shift", [["status", "==", "tutup"]], 300).then(m => { const l = Object.values(m).sort((a, b) => b.tutup - a.tutup)[0]; const i = el.querySelector("#shModal"); if (l && i && !i.value) { i.value = l.uangFisik; el.querySelector("#shHint").textContent = `Terisi dari uang akhir shift sebelumnya (${l.kasir}). Ubah kalau berbeda.`; } }).catch(() => {});
+      Store.get("shift", [["status", "==", "tutup"]], 300).then(m => { const l = Object.values(m).sort((a, b) => b.tutup - a.tutup)[0]; const i = el.querySelector("#shModal"); if (l && i && !i.value) { i.value = modalNext(l); el.querySelector("#shHint").textContent = l.diambil ? `Shift ${l.kasir}: uang ${rp(l.uangFisik)}, diambil pemilik ${rp(l.diambil)}, sisa di laci ${rp(modalNext(l))}. Ubah kalau berbeda.` : `Terisi dari uang akhir shift sebelumnya (${l.kasir}). Ubah kalau berbeda.`; } }).catch(() => {});
       el.querySelector("#shOk").onclick = async ev => {
         const modal = Math.round(Number(el.querySelector("#shModal").value) || 0); ev.target.disabled = true;
         try { await aman(() => Store.set("shift", Store.newId("sh"), { kasir: namaSaya() || "Pemilik", kasirId: (SESI && SESI.id) || MYID, buka: Date.now(), tanggal: dayKey(), modal, status: "buka", tutup: 0 })); tutup(); toast("Shift dibuka"); }
@@ -2045,16 +2045,22 @@ async function tutupShift(id, pindah) {
     <div class="small muted">Non-tunai tidak masuk laci: QRIS ${rp(ag.qris)}${ag.transfer ? " · Transfer " + rp(ag.transfer) : ""}${ag.online ? " · Online " + rp(ag.online - ag.komisi) + " bersih" : ""}</div>
     <label class="form" style="gap:6px"><span class="label">Uang hasil hitung di laci</span><input class="field num" id="shFisik" type="number" inputmode="numeric" min="0" placeholder="${harapan}"></label>
     <div class="totline"><span>Selisih</span><b class="num" id="shSel">—</b></div>
+    <div class="row" style="align-items:flex-end;gap:8px"><label class="form" style="gap:6px;flex:1"><span class="label">Uang diambil pemilik (opsional)</span><input class="field num" id="shAmbil" type="number" inputmode="numeric" min="0" placeholder="0"></label><button class="btn" type="button" id="shAmbilSemua">Ambil semua</button></div>
+    <div class="totline"><span>Modal shift berikutnya</span><b class="num" id="shNext">—</b></div>
     <label class="form" style="gap:6px"><span class="label">Catatan (opsional)</span><input class="field" id="shCat" placeholder="mis. uang kembalian kurang"></label>
     <button class="btn primary block" id="shOk">${pindah ? "Tutup & pindah ke kasir berikutnya" : "Tutup shift"}</button><button class="btn ghost block" data-close>Batal</button>`, el => {
-      const inp = el.querySelector("#shFisik"), sel = el.querySelector("#shSel");
+      const inp = el.querySelector("#shFisik"), sel = el.querySelector("#shSel"), amb = el.querySelector("#shAmbil"), nxt = el.querySelector("#shNext");
+      const updNext = () => { if (inp.value === "") { nxt.textContent = "—"; return; } const f = Math.round(Number(inp.value)) || 0, a = Math.min(f, Math.max(0, Math.round(Number(amb.value)) || 0)); nxt.textContent = rp(f - a) + (a ? ` (diambil ${rp(a)})` : ""); };
+      inp.addEventListener("input", updNext); amb.addEventListener("input", updNext);
+      el.querySelector("#shAmbilSemua").onclick = () => { if (inp.value === "") { toast("Isi uang hasil hitung dulu."); return; } amb.value = Math.round(Number(inp.value)) || 0; updNext(); };
       inp.oninput = () => { if (inp.value === "") { sel.textContent = "—"; sel.style.color = ""; return; } const d = Math.round(Number(inp.value)) - harapan; sel.textContent = (d > 0 ? "+ " : "") + rp(d) + (d === 0 ? " (pas)" : d > 0 ? " (lebih)" : " (kurang)"); sel.style.color = d === 0 ? "var(--ok)" : "var(--bad)"; };
       el.querySelector("#shOk").onclick = async ev => {
         if (inp.value === "") { toast("Isi uang hasil hitung di laci."); return; }
         const fisik = Math.round(Number(inp.value)) || 0; ev.target.disabled = true;
-        const data = { status: "tutup", tutup: Date.now(), uangFisik: fisik, harapan, selisih: fisik - harapan, catatan: el.querySelector("#shCat").value.trim(), keluarKas: keluar, keluarList: kel.slice(0, 30).map(k => ({ k: String(k.ket || KELUAR_KAT[k.kategori] || k.kategori || "").slice(0, 40), j: Number(k.jumlah) || 0 })),
+        const diambil = Math.min(fisik, Math.max(0, Math.round(Number(amb.value)) || 0));
+        const data = { status: "tutup", tutup: Date.now(), uangFisik: fisik, diambil, modalBerikut: fisik - diambil, harapan, selisih: fisik - harapan, catatan: el.querySelector("#shCat").value.trim(), keluarKas: keluar, keluarList: kel.slice(0, 30).map(k => ({ k: String(k.ket || KELUAR_KAT[k.kategori] || k.kategori || "").slice(0, 40), j: Number(k.jumlah) || 0 })),
           ringkasan: { trx: ag.trx, total: ag.total, tunai: ag.tunai, qris: ag.qris, transfer: ag.transfer, online: ag.online, komisi: ag.komisi } };
-        try { await aman(() => Store.update("shift", id, data)); if (pindah) serahSimpan({ modal: fisik, dari: sh.kasir }); ringkasShift({ ...sh, ...data }, true, false, !!pindah); } catch (e) { ev.target.disabled = false; }
+        try { await aman(() => Store.update("shift", id, data)); if (pindah) serahSimpan({ modal: fisik - diambil, dari: sh.kasir }); ringkasShift({ ...sh, ...data }, true, false, !!pindah); } catch (e) { ev.target.disabled = false; }
       };
     });
 }
@@ -2065,8 +2071,10 @@ function shiftTeks(sh, sementara) {
     kk("TOTAL UANG MASUK", uang(R.total)), kk(" QRIS", uang(R.qris)), kk(" Transfer", uang(R.transfer))];
   if (t(R.online)) L.push(kk(" Online", uang(R.online)));
   L.push(g, kk("Modal awal", uang(sh.modal)), kk("Tunai", uang(R.tunai)), kk("Pengeluaran", "-" + uang(sh.keluarKas)), g, kk("SISA TUNAI", uang(t(sh.modal) + t(R.tunai) - t(sh.keluarKas))));
+  if (!sementara && t(sh.diambil)) L.push(kk("Diambil pemilik", "-" + uang(sh.diambil)), kk("Tinggal di laci", uang(t(sh.modalBerikut))));
   return L.join("\n");
 }
+const modalNext = x => Number.isFinite(Number(x && x.modalBerikut)) && x.modalBerikut !== null ? Math.round(Number(x.modalBerikut)) : Math.round(Number(x && x.uangFisik) || 0);
 const SERAH_KEY = "rentalps-serah";
 function serahSimpan(x) { try { localStorage.setItem(SERAH_KEY, JSON.stringify({ ...x, t: Date.now() })); } catch (e) {} }
 function serahAmbil() { try { const x = JSON.parse(localStorage.getItem(SERAH_KEY) || "null"); if (x && Date.now() - x.t < 12 * 3600e3) return x; localStorage.removeItem(SERAH_KEY); } catch (e) {} return null; }
@@ -2082,7 +2090,7 @@ async function autoShift() {
   try {
     const m = await Store.get("shift", [["status", "==", "tutup"]], 300);
     if (shiftBuka() || !SESI) return;
-    const l = Object.values(m).sort((a, b) => (b.tutup || 0) - (a.tutup || 0))[0], modal = l && Number.isFinite(Number(l.uangFisik)) ? Math.round(Number(l.uangFisik)) : 0;
+    const l = Object.values(m).sort((a, b) => (b.tutup || 0) - (a.tutup || 0))[0], modal = l ? modalNext(l) : 0;
     await aman(() => Store.set("shift", Store.newId("sh"), { kasir: SESI.nama, kasirId: SESI.id, buka: Date.now(), tanggal: dayKey(), modal, status: "buka", tutup: 0, otomatis: true }));
     toast(`Shift ${SESI.nama} dibuka otomatis. Modal ${rp(modal)}${l ? " dari uang akhir shift sebelumnya" : ""}.`, 5000);
   } catch (e) {} finally { autoBusy = false; }
@@ -2100,7 +2108,7 @@ function ringkasShift(sh, baru, sementara, pindah) {
     tambah: `<a class="btn ghost block" id="shWa" target="_blank" rel="noopener" style="text-decoration:none;color:var(--fg)">Kirim WhatsApp</a>${baru ? `<button class="btn ${pindah ? "primary " : ""}block" id="shLanjut">${pindah ? "Selesai: ganti ke kasir berikutnya" : "Kasir berikutnya: buka shift"}</button>` : ""}`,
     bind: el => {
       el.querySelector("#shWa").href = "https://wa.me/?text=" + encodeURIComponent(tx);
-      const l = el.querySelector("#shLanjut"); if (l) l.onclick = pindah ? () => { tutup(); simpanSesi(null); } : () => { tutup(); setTimeout(() => bukaShift(sh.uangFisik), 50); };
+      const l = el.querySelector("#shLanjut"); if (l) l.onclick = pindah ? () => { tutup(); simpanSesi(null); } : () => { tutup(); setTimeout(() => bukaShift(modalNext(sh)), 50); };
     } });
 }
 async function dataShift(sh) {
@@ -3888,8 +3896,14 @@ function renderLaporan() {
   if (penuh) {
     const shs = Object.entries(LAP.shift || {}).filter(([, x]) => x.status === "tutup").sort((x, y) => y[1].tutup - x[1].tutup);
     const totSel = shs.reduce((q, [, x]) => q + (x.selisih || 0), 0);
-    html += `<div class="spread" style="margin-top:14px;margin-bottom:8px"><h3>Shift &amp; kas</h3>${shs.length ? `<b class="num" style="color:${totSel === 0 ? "var(--ok)" : "var(--bad)"}" title="Total selisih">Selisih ${totSel > 0 ? "+" : ""}${rp(totSel)}</b>` : ""}</div>`;
-    html += shs.length ? `<div class="list">${shs.slice(0, 40).map(([id, x]) => `<button class="li tap" data-shift="${esc(id)}"><span class="mono small muted">${esc(x.tanggal.slice(8))}/${esc(x.tanggal.slice(5, 7))}</span><span class="grow"><span class="t1" style="display:block">${esc(x.kasir)}</span><span class="t2">${jam(x.buka)}–${jam(x.tutup)} · ${(x.ringkasan || {}).trx || 0} transaksi</span></span><b class="num small" style="color:${x.selisih === 0 ? "var(--ok)" : "var(--bad)"}">${x.selisih === 0 ? "Pas" : (x.selisih > 0 ? "+" : "") + rp(x.selisih)}</b></button>`).join("")}</div>`
+    html += `<div class="spread" style="margin-top:14px;margin-bottom:8px"><h3>Laporan per shift</h3>${shs.length ? `<b class="num" style="color:${totSel === 0 ? "var(--ok)" : "var(--bad)"}" title="Total selisih">Selisih ${totSel > 0 ? "+" : ""}${rp(totSel)}</b>` : ""}</div>`;
+    const SK = x => { const R = x.ringkasan || {}, n = v => Number(v) || 0; return { total: n(R.total), qris: n(R.qris), tf: n(R.transfer), keluar: n(x.keluarKas), akhir: n(x.modal) + n(R.tunai) - n(x.keluarKas) }; };
+    const gs = shs.reduce((q, [, x]) => { const k = SK(x); q.total += k.total; q.qris += k.qris; q.tf += k.tf; q.keluar += k.keluar; q.akhir += k.akhir; return q; }, { total: 0, qris: 0, tf: 0, keluar: 0, akhir: 0 });
+    const kot = (l, v, c) => `<span style="display:block"><span class="small muted" style="display:block">${l}</span><b class="num" style="font-size:13px${c ? ";color:" + c : ""}">${rp(v)}</b></span>`;
+    html += shs.length ? `<div class="list">${shs.slice(0, 40).map(([id, x]) => { const k = SK(x); return `<button class="li tap" data-shift="${esc(id)}" style="display:block;width:100%;text-align:left">
+      <span class="spread" style="display:flex"><span><b>${esc(x.kasir)}</b> <span class="small muted">${esc(x.tanggal.slice(8))}/${esc(x.tanggal.slice(5, 7))} · ${jam(x.buka)}–${jam(x.tutup)} · ${(x.ringkasan || {}).trx || 0} trx</span></span><b class="num small" style="color:${x.selisih === 0 ? "var(--ok)" : "var(--bad)"}">${x.selisih === 0 ? "Pas" : (x.selisih > 0 ? "+" : "") + rp(x.selisih)}</b></span>
+      <span style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;margin-top:6px">${kot("Total", k.total)}${kot("QRIS", k.qris)}${kot("Transfer", k.tf)}${kot("Pengeluaran", k.keluar, "var(--bad)")}${kot("Tunai akhir", k.akhir, "var(--ok)")}${x.diambil ? kot("Diambil pemilik", x.diambil) : ""}</span></button>`; }).join("")}</div>
+      <div class="totline small" style="margin-top:6px"><span>Jumlah semua shift (${shs.length}): Total <b class="num">${rp(gs.total)}</b> · QRIS <b class="num">${rp(gs.qris)}</b> · Transfer <b class="num">${rp(gs.tf)}</b> · Pengeluaran <b class="num">${rp(gs.keluar)}</b> · Tunai akhir <b class="num">${rp(gs.akhir)}</b></span></div>`
       : `<div class="empty">Belum ada shift yang ditutup di periode ini.</div>`;
   }
   // QRIS & Transfer
