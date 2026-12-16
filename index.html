@@ -338,7 +338,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <div class="chips" id="aturChips"></div>
     <div id="a-pengaturan" class="view">
     <h2>Pengaturan</h2>
-    <div class="small muted" id="verInfo">Versi aplikasi: 15 Des 2026 jam 21.00 (shift: uang diambil, laporan per shift)</div>
+    <div class="small muted" id="verInfo">Versi aplikasi: 16 Des 2026 jam 11.00 (transaksi ikut shift)</div>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
     <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
@@ -1922,10 +1922,23 @@ function perluLogin(pesan) {
   toast(pesan || "Masuk dulu dengan akunmu. Tanpa akun yang login, transaksi tidak bisa dilakukan.", 3500);
   tampilLogin(); return true;
 }
+async function stempelShift(doc) {
+  try {
+    const w = Number(doc.waktu) || Date.now();
+    let sh = Object.entries(SHIFT).map(([id, x]) => ({ id, ...x })).filter(x => x.status === "buka" && x.buka <= w).sort((x, y) => y.buka - x.buka)[0];
+    if (!sh && w < Date.now() - 60000) {
+      const d0 = new Date(w); d0.setDate(d0.getDate() - 1);
+      const m = await Store.get("shift", [["tanggal", ">=", dayKey(d0)], ["tanggal", "<=", dayKey(new Date(w))]], 100);
+      sh = Object.entries(m).map(([id, x]) => ({ id, ...x })).filter(x => x.buka <= w && (!x.tutup || x.tutup > w)).sort((x, y) => y.buka - x.buka)[0];
+    }
+    if (sh) { doc.shiftKasir = sh.kasir; doc.shiftId = sh.id; }
+  } catch (e) {}
+}
 ["set", "update", "del", "inc"].forEach(fn => {
   const asli = Store[fn]; if (!asli) return;
   Store[fn] = function (col, ...a) {
     if (["meja", "transaksi", "keluar", "shift", "permintaan"].includes(col) && terkunciLogin()) { const e = new Error("belum login"); e.code = "belum_login"; return Promise.reject(e); }
+    if (fn === "set" && col === "transaksi" && a[1] && typeof a[1] === "object" && !a[1].shiftId) return stempelShift(a[1]).then(() => asli.call(this, col, ...a));
     return asli.call(this, col, ...a);
   };
 });
@@ -2029,9 +2042,9 @@ async function tutupShift(id, pindah) {
   if (perluLogin()) return;
   const sh = SHIFT[id]; if (!sh) return;
   sheet(`<h2>Tutup shift</h2><div class="empty">Menghitung…</div>`);
-  let trx = [], kel = [];
+  let trx = [], trxE = [], kel = [];
   try {
-    trx = Object.values(await Store.get("transaksi", [["tanggal", ">=", sh.tanggal]], 5000)).filter(t => t.waktu >= sh.buka);
+    trxE = Object.entries(await Store.get("transaksi", [["tanggal", ">=", sh.tanggal]], 5000)).filter(([, t]) => t.waktu >= sh.buka); trx = trxE.map(x => x[1]);
     kel = Object.values(await Store.get("keluar", [["tanggal", ">=", sh.tanggal]], 5000)).filter(k => (k.waktu || 0) >= sh.buka);
   } catch (e) { toast("Gagal menghitung shift. Coba lagi."); tutup(); return; }
   const ag = agregat(trx), keluar = kel.reduce((a, k) => a + (Number(k.jumlah) || 0), 0), harapan = sh.modal + ag.tunai - keluar;
@@ -2060,7 +2073,7 @@ async function tutupShift(id, pindah) {
         const diambil = Math.min(fisik, Math.max(0, Math.round(Number(amb.value)) || 0));
         const data = { status: "tutup", tutup: Date.now(), uangFisik: fisik, diambil, modalBerikut: fisik - diambil, harapan, selisih: fisik - harapan, catatan: el.querySelector("#shCat").value.trim(), keluarKas: keluar, keluarList: kel.slice(0, 30).map(k => ({ k: String(k.ket || KELUAR_KAT[k.kategori] || k.kategori || "").slice(0, 40), j: Number(k.jumlah) || 0 })),
           ringkasan: { trx: ag.trx, total: ag.total, tunai: ag.tunai, qris: ag.qris, transfer: ag.transfer, online: ag.online, komisi: ag.komisi } };
-        try { await aman(() => Store.update("shift", id, data)); if (pindah) serahSimpan({ modal: fisik - diambil, dari: sh.kasir }); ringkasShift({ ...sh, ...data }, true, false, !!pindah); } catch (e) { ev.target.disabled = false; }
+        try { await aman(() => Store.update("shift", id, data)); (async () => { const tg = new Set(); for (const [tid, t] of trxE) if (!t.shiftId) { await Store.update("transaksi", tid, { shiftKasir: sh.kasir, shiftId: id }).catch(() => {}); tg.add(t.tanggal); } for (const d of tg) if (d < dayKey()) await hitungRekap(d).catch(() => {}); })(); if (pindah) serahSimpan({ modal: fisik - diambil, dari: sh.kasir }); ringkasShift({ ...sh, ...data }, true, false, !!pindah); } catch (e) { ev.target.disabled = false; }
       };
     });
 }
@@ -3747,7 +3760,7 @@ function agregat(list) {
   for (const t of list) {
     r.trx++; r.total += t.total || 0; r.sewa += t.biayaMain || 0; r.menit += t.menit || 0;
     const mt = ["tunai", "qris", "transfer", "online"].includes(t.metode) ? t.metode : "tunai"; r[mt] += t.total || 0; r.komisi += t.komisi || 0; r.diskon += t.diskon || 0;
-    { const kn = t.kasir || "Tanpa nama", o = r.kasir[kn] = r.kasir[kn] || { trx: 0, total: 0, tunai: 0, qris: 0, transfer: 0, online: 0 }; o.trx++; o.total += t.total || 0; o[mt] += t.total || 0; }
+    { const kn = t.shiftKasir || t.kasir || "Tanpa nama", o = r.kasir[kn] = r.kasir[kn] || { trx: 0, total: 0, tunai: 0, qris: 0, transfer: 0, online: 0 }; o.trx++; o.total += t.total || 0; o[mt] += t.total || 0; }
     for (const it of t.items || []) {
       const k = it.kategori || "makanan"; r.kat[k] = (r.kat[k] || 0) + it.harga * it.qty; r.modal += (Number(it.hargaBeli) || 0) * it.qty; r.items[it.nama] = (r.items[it.nama] || 0) + it.qty;
     }
@@ -3794,6 +3807,23 @@ async function lengkapiKasir(d, doc) {
   } catch (e) { KS_GAGAL.add(d); }
 }
 
+const HU_SET = new Set();
+async function hitungUlangShift(a, b) {
+  const d0 = new Date(a + "T00:00:00"); d0.setDate(d0.getDate() - 1);
+  const shM = await Store.get("shift", [["tanggal", ">=", dayKey(d0)], ["tanggal", "<=", b]], 500);
+  const shs = Object.entries(shM).map(([id, x]) => ({ id, ...x })).sort((x, y) => x.buka - y.buka);
+  if (!shs.length) return 0;
+  const trxM = await Store.get("transaksi", [["tanggal", ">=", a], ["tanggal", "<=", b]], 5000);
+  const tgls = new Set(); let n = 0;
+  for (const [tid, t] of Object.entries(trxM)) {
+    if (t.shiftId) continue;
+    const w = Number(t.waktu) || 0, sh = shs.filter(x => x.buka <= w && (!x.tutup || x.tutup > w)).pop();
+    if (!sh) continue;
+    await Store.update("transaksi", tid, { shiftKasir: sh.kasir, shiftId: sh.id }).catch(() => {}); n++; tgls.add(t.tanggal);
+  }
+  for (const d of tgls) if (d < dayKey()) await hitungRekap(d).catch(() => {});
+  return n;
+}
 async function muatLaporan() {
   const { a, b } = rentang(); const key = [periode, a, b, bolehPenuh()].join("|");
   if (unsubLapTrx) { unsubLapTrx(); unsubLapTrx = null; }
@@ -3801,6 +3831,7 @@ async function muatLaporan() {
   if (unsubShiftLap) { unsubShiftLap(); unsubShiftLap = null; }
   LAP = { key, a, b, rekap: {}, trxHari: {}, keluar: {}, shift: {}, loading: true };
   renderLaporan();
+  if (isPemilik() && !HU_SET.has(key) && hariAntara(a, b).length <= 8) { HU_SET.add(key); try { await hitungUlangShift(a, b); } catch (e) {} if (LAP.key !== key) return; }
   if (bolehPenuh() || izin("izinKeluar"))
     unsubKeluar = Store.subscribe("keluar", m => { if (LAP.key !== key) return; LAP.keluar = m || {}; renderLaporan(); }, [["tanggal", ">=", a], ["tanggal", "<=", b]]);
   if (bolehPenuh()) unsubShiftLap = Store.subscribe("shift", m => { if (LAP.key !== key) return; LAP.shift = m || {}; renderLaporan(); }, [["tanggal", ">=", a], ["tanggal", "<=", b]]);
@@ -3896,7 +3927,7 @@ function renderLaporan() {
   if (penuh) {
     const shs = Object.entries(LAP.shift || {}).filter(([, x]) => x.status === "tutup").sort((x, y) => y[1].tutup - x[1].tutup);
     const totSel = shs.reduce((q, [, x]) => q + (x.selisih || 0), 0);
-    html += `<div class="spread" style="margin-top:14px;margin-bottom:8px"><h3>Laporan per shift</h3>${shs.length ? `<b class="num" style="color:${totSel === 0 ? "var(--ok)" : "var(--bad)"}" title="Total selisih">Selisih ${totSel > 0 ? "+" : ""}${rp(totSel)}</b>` : ""}</div>`;
+    html += `<div class="spread" style="margin-top:14px;margin-bottom:8px"><h3>Laporan per shift</h3>${isPemilik() ? `<button class="btn ghost" id="hitungShift" style="min-height:30px;font-size:12px;padding:0 10px">Perbaiki per shift</button>` : ""}${shs.length ? `<b class="num" style="color:${totSel === 0 ? "var(--ok)" : "var(--bad)"}" title="Total selisih">Selisih ${totSel > 0 ? "+" : ""}${rp(totSel)}</b>` : ""}</div>`;
     const SK = x => { const R = x.ringkasan || {}, n = v => Number(v) || 0; return { total: n(R.total), qris: n(R.qris), tf: n(R.transfer), keluar: n(x.keluarKas), akhir: n(x.modal) + n(R.tunai) - n(x.keluarKas) }; };
     const gs = shs.reduce((q, [, x]) => { const k = SK(x); q.total += k.total; q.qris += k.qris; q.tf += k.tf; q.keluar += k.keluar; q.akhir += k.akhir; return q; }, { total: 0, qris: 0, tf: 0, keluar: 0, akhir: 0 });
     const kot = (l, v, c) => `<span style="display:block"><span class="small muted" style="display:block">${l}</span><b class="num" style="font-size:13px${c ? ";color:" + c : ""}">${rp(v)}</b></span>`;
@@ -3953,7 +3984,7 @@ function renderLaporan() {
 
   {
     const ks = Object.entries(masuk.kasir || {}).sort((x, y) => y[1].total - x[1].total), kasirTak = a !== b ? Object.values(LAP.rekap).filter(x => x.trx > 0 && x.ks === undefined).length : 0;
-    if (ks.length) html += `<h3 style="margin-top:14px;margin-bottom:8px">Per kasir</h3><div class="list scroll-x"><table class="tbl"><thead><tr><th>Kasir</th><th>Trx</th><th>Total</th><th>Tunai</th><th>QRIS</th><th>Transfer</th>${masuk.online ? "<th>Online</th>" : ""}</tr></thead><tbody>
+    if (ks.length) html += `<h3 style="margin-top:14px;margin-bottom:4px">Per kasir (menurut shift)</h3><div class="small muted" style="margin-bottom:8px">Dihitung menurut jam shift. Input pemilik ikut shift karyawan yang sedang berjalan.</div><div class="list scroll-x"><table class="tbl"><thead><tr><th>Kasir</th><th>Trx</th><th>Total</th><th>Tunai</th><th>QRIS</th><th>Transfer</th>${masuk.online ? "<th>Online</th>" : ""}</tr></thead><tbody>
       ${ks.map(([n, v]) => `<tr><td>${esc(n)}</td><td>${v.trx}</td><td>${rp(v.total)}</td><td>${rp(v.tunai)}</td><td>${rp(v.qris)}</td><td>${rp(v.transfer)}</td>${masuk.online ? `<td>${rp(v.online)}</td>` : ""}</tr>`).join("")}
       </tbody></table></div>${kasirTak ? `<div class="small muted" style="margin-top:6px">${kasirTak} hari lama belum punya data per kasir, jadi belum ikut dihitung di tabel ini.</div>` : ""}`;
   }
@@ -3971,6 +4002,7 @@ $("#lapIsi").onclick = e => {
   const k = e.target.closest("[data-kel]"); if (k) { formKeluar(k.dataset.kel); return; }
   if (e.target.closest("[data-addk]")) formKeluar(null);
   { const md = e.target.closest("[data-metodedetail]"); if (md) bukaMetodeDetail(md.dataset.metodedetail); }
+  if (e.target.closest("#hitungShift")) { const bt = e.target.closest("#hitungShift"); bt.disabled = true; bt.textContent = "Menghitung…"; hitungUlangShift(LAP.a, LAP.b).then(n => { toast(n ? `${n} transaksi disesuaikan dengan shift-nya.` : "Semua transaksi sudah sesuai shift-nya."); HU_SET.delete(LAP.key); muatLaporan(); }).catch(() => { toast("Gagal menghitung. Coba lagi."); bt.disabled = false; bt.textContent = "Perbaiki per shift"; }); return; }
   const sf = e.target.closest("[data-shift]"); if (sf && LAP.shift && LAP.shift[sf.dataset.shift]) ringkasShift(LAP.shift[sf.dataset.shift], false);
   const ex = e.target.closest("[data-excel]"); if (ex) eksporExcel(ex);
   if (e.target.closest("[data-cetaklap]")) cetakLaporan();
@@ -4781,7 +4813,7 @@ function renderStatistik() {
   const topJ = Object.entries(it).sort((a, b) => b[1].j - a[1].j).slice(0, 8).map(([n, r]) => [n, r.j, r.q + " terjual"]);
   const katQ = {}; for (const t of trx) for (const i of t.items || []) { const k = KAT[i.kategori] || i.kategori || "Lainnya"; katQ[k] = (katQ[k] || 0) + i.qty; }
   const katRows = Object.entries(katQ).sort((a, b) => b[1] - a[1]).map(([n, q]) => [n, q]);
-  const ksr = {}; for (const t of trx) { const k = t.kasir || ""; if (!k) continue; const r = ksr[k] = ksr[k] || { n: 0, j: 0 }; r.n++; r.j += t.total || 0; }
+  const ksr = {}; for (const t of trx) { const k = t.shiftKasir || t.kasir || ""; if (!k) continue; const r = ksr[k] = ksr[k] || { n: 0, j: 0 }; r.n++; r.j += t.total || 0; }
   const ksrRows = Object.entries(ksr).sort((a, b) => b[1].j - a[1].j).map(([n, r]) => [n, r.j, r.n + " transaksi"]);
   const sp = {}; for (const k of ST.kel || []) { if (k.kategori !== "stok") continue; const n = k.supplier || (SUP[k.supplierId] || {}).nama || "Tanpa supplier"; const r = sp[n] = sp[n] || { n: 0, j: 0 }; r.n++; r.j += Number(k.jumlah) || 0; }
   const spRows = Object.entries(sp).sort((a, b) => b[1].j - a[1].j).slice(0, 8).map(([n, r]) => [n, r.j, r.n + "× belanja"]);
