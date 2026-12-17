@@ -338,7 +338,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <div class="chips" id="aturChips"></div>
     <div id="a-pengaturan" class="view">
     <h2>Pengaturan</h2>
-    <div class="small muted" id="verInfo">Versi aplikasi: 16 Des 2026 jam 11.00 (transaksi ikut shift)</div>
+    <div class="small muted" id="verInfo">Versi aplikasi: 17 Des 2026 jam 10.00 (rincian per shift)</div>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
     <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
@@ -1938,7 +1938,7 @@ async function stempelShift(doc) {
   const asli = Store[fn]; if (!asli) return;
   Store[fn] = function (col, ...a) {
     if (["meja", "transaksi", "keluar", "shift", "permintaan"].includes(col) && terkunciLogin()) { const e = new Error("belum login"); e.code = "belum_login"; return Promise.reject(e); }
-    if (fn === "set" && col === "transaksi" && a[1] && typeof a[1] === "object" && !a[1].shiftId) return stempelShift(a[1]).then(() => asli.call(this, col, ...a));
+    if (fn === "set" && (col === "transaksi" || col === "keluar") && a[1] && typeof a[1] === "object" && !a[1].shiftId) return stempelShift(a[1]).then(() => asli.call(this, col, ...a));
     return asli.call(this, col, ...a);
   };
 });
@@ -2042,10 +2042,10 @@ async function tutupShift(id, pindah) {
   if (perluLogin()) return;
   const sh = SHIFT[id]; if (!sh) return;
   sheet(`<h2>Tutup shift</h2><div class="empty">Menghitung…</div>`);
-  let trx = [], trxE = [], kel = [];
+  let trx = [], trxE = [], kel = [], kelE = [];
   try {
     trxE = Object.entries(await Store.get("transaksi", [["tanggal", ">=", sh.tanggal]], 5000)).filter(([, t]) => t.waktu >= sh.buka); trx = trxE.map(x => x[1]);
-    kel = Object.values(await Store.get("keluar", [["tanggal", ">=", sh.tanggal]], 5000)).filter(k => (k.waktu || 0) >= sh.buka);
+    kelE = Object.entries(await Store.get("keluar", [["tanggal", ">=", sh.tanggal]], 5000)).filter(([, k]) => (k.waktu || 0) >= sh.buka); kel = kelE.map(x => x[1]);
   } catch (e) { toast("Gagal menghitung shift. Coba lagi."); tutup(); return; }
   const ag = agregat(trx), keluar = kel.reduce((a, k) => a + (Number(k.jumlah) || 0), 0), harapan = sh.modal + ag.tunai - keluar;
   sheet(`<h2>${pindah ? "Pindah shift" : "Tutup shift"}</h2><div class="muted small">${esc(sh.kasir)} · ${jam(sh.buka)} sampai sekarang · ${ag.trx} transaksi</div>
@@ -2073,7 +2073,7 @@ async function tutupShift(id, pindah) {
         const diambil = Math.min(fisik, Math.max(0, Math.round(Number(amb.value)) || 0));
         const data = { status: "tutup", tutup: Date.now(), uangFisik: fisik, diambil, modalBerikut: fisik - diambil, harapan, selisih: fisik - harapan, catatan: el.querySelector("#shCat").value.trim(), keluarKas: keluar, keluarList: kel.slice(0, 30).map(k => ({ k: String(k.ket || KELUAR_KAT[k.kategori] || k.kategori || "").slice(0, 40), j: Number(k.jumlah) || 0 })),
           ringkasan: { trx: ag.trx, total: ag.total, tunai: ag.tunai, qris: ag.qris, transfer: ag.transfer, online: ag.online, komisi: ag.komisi } };
-        try { await aman(() => Store.update("shift", id, data)); (async () => { const tg = new Set(); for (const [tid, t] of trxE) if (!t.shiftId) { await Store.update("transaksi", tid, { shiftKasir: sh.kasir, shiftId: id }).catch(() => {}); tg.add(t.tanggal); } for (const d of tg) if (d < dayKey()) await hitungRekap(d).catch(() => {}); })(); if (pindah) serahSimpan({ modal: fisik - diambil, dari: sh.kasir }); ringkasShift({ ...sh, ...data }, true, false, !!pindah); } catch (e) { ev.target.disabled = false; }
+        try { await aman(() => Store.update("shift", id, data)); (async () => { const tg = new Set(); for (const [tid, t] of trxE) if (!t.shiftId) { await Store.update("transaksi", tid, { shiftKasir: sh.kasir, shiftId: id }).catch(() => {}); tg.add(t.tanggal); } for (const d of tg) if (d < dayKey()) await hitungRekap(d).catch(() => {}); for (const [kid, k] of kelE) if (!k.shiftId) await Store.update("keluar", kid, { shiftKasir: sh.kasir, shiftId: id }).catch(() => {}); })(); if (pindah) serahSimpan({ modal: fisik - diambil, dari: sh.kasir }); ringkasShift({ ...sh, ...data }, true, false, !!pindah); } catch (e) { ev.target.disabled = false; }
       };
     });
 }
@@ -3822,6 +3822,15 @@ async function hitungUlangShift(a, b) {
     await Store.update("transaksi", tid, { shiftKasir: sh.kasir, shiftId: sh.id }).catch(() => {}); n++; tgls.add(t.tanggal);
   }
   for (const d of tgls) if (d < dayKey()) await hitungRekap(d).catch(() => {});
+  try {
+    const kM = await Store.get("keluar", [["tanggal", ">=", a], ["tanggal", "<=", b]], 5000);
+    for (const [kid, k] of Object.entries(kM)) {
+      if (k.shiftId) continue;
+      const w = Number(k.waktu) || 0, sh = w ? shs.filter(x => x.buka <= w && (!x.tutup || x.tutup > w)).pop() : null;
+      if (!sh) continue;
+      await Store.update("keluar", kid, { shiftKasir: sh.kasir, shiftId: sh.id }).catch(() => {}); n++;
+    }
+  } catch (e) {}
   return n;
 }
 async function muatLaporan() {
@@ -3831,7 +3840,7 @@ async function muatLaporan() {
   if (unsubShiftLap) { unsubShiftLap(); unsubShiftLap = null; }
   LAP = { key, a, b, rekap: {}, trxHari: {}, keluar: {}, shift: {}, loading: true };
   renderLaporan();
-  if (isPemilik() && !HU_SET.has(key) && hariAntara(a, b).length <= 8) { HU_SET.add(key); try { await hitungUlangShift(a, b); } catch (e) {} if (LAP.key !== key) return; }
+  if ((isPemilik() || a === b) && !HU_SET.has(key) && hariAntara(a, b).length <= 8) { HU_SET.add(key); try { await hitungUlangShift(a, b); } catch (e) {} if (LAP.key !== key) return; }
   if (bolehPenuh() || izin("izinKeluar"))
     unsubKeluar = Store.subscribe("keluar", m => { if (LAP.key !== key) return; LAP.keluar = m || {}; renderLaporan(); }, [["tanggal", ">=", a], ["tanggal", "<=", b]]);
   if (bolehPenuh()) unsubShiftLap = Store.subscribe("shift", m => { if (LAP.key !== key) return; LAP.shift = m || {}; renderLaporan(); }, [["tanggal", ">=", a], ["tanggal", "<=", b]]);
@@ -3920,6 +3929,19 @@ function renderLaporan() {
     ${lihatKeluar ? `<div class="totline"><span>Pengeluaran</span><b class="num out-c">− ${rp(totKeluar)}</b></div>
     <div class="totline grand"><span>Tunai setelah pengeluaran</span><span class="num">${rp(masuk.tunai - totKeluar)}</span></div>` : ""}
   </div>`;
+  if (a === b && (trxList.length || kel.length)) {
+    const bm = { ...LAP.shift, ...SHIFT }, gr = new Map();
+    const dapat = w => { const f = Object.entries(bm).filter(([, x]) => x.buka <= w && (!x.tutup || x.tutup > w)).pop(); return f ? f[0] : ""; };
+    const ambil = (id, nama, w) => { let g = gr.get(id); if (!g) { g = { id, nama, total: 0, tunai: 0, qris: 0, tf: 0, on: 0, keluar: 0, trx: 0, t0: 0, t1: 0 }; gr.set(id, g); } if (w) { if (!g.t0 || w < g.t0) g.t0 = w; if (w > g.t1) g.t1 = w; } return g; };
+    const grup = (o, w) => { const sid = o.shiftId || (w ? dapat(w) : ""); return sid ? ambil(sid, (bm[sid] && bm[sid].kasir) || o.shiftKasir || o.kasir || "?", w) : ambil("n:" + (o.kasir || ""), (o.kasir || "Tanpa nama") + " (di luar shift)", w); };
+    for (const [, t] of trxList) { const g = grup(t, t.waktu), mt = ["tunai", "qris", "transfer", "online"].includes(t.metode) ? t.metode : "tunai"; g.trx++; g.total += t.total || 0; if (mt === "tunai") g.tunai += t.total || 0; else if (mt === "qris") g.qris += t.total || 0; else if (mt === "transfer") g.tf += t.total || 0; else g.on += t.total || 0; }
+    for (const [, k] of kel) grup(k, k.waktu || 0).keluar += Number(k.jumlah) || 0;
+    const gl = [...gr.values()].sort((x, y) => (x.t0 || 1e15) - (y.t0 || 1e15));
+    const lk = penuh || izin("izinKeluar"), kt = (l, v, c) => `<span style="display:block"><span class="small muted" style="display:block">${l}</span><b class="num" style="font-size:13px${c ? ";color:" + c : ""}">${rp(v)}</b></span>`;
+    html += `<h3 style="margin-top:14px;margin-bottom:4px">Rincian per shift</h3><div class="small muted" style="margin-bottom:8px">Laporan hari ini mencakup semua shift sehari penuh (00.00–23.59). Laporan shift hanya sejak shift itu dibuka. Jumlah semua shift di bawah sama dengan total hari ini.</div><div class="list">${gl.map(g => { const x = bm[g.id], win = x ? `${jam(x.buka)}–${x.status === "buka" || !x.tutup ? "sekarang" : jam(x.tutup)}` : g.t0 ? `transaksi ${jam(g.t0)}–${jam(g.t1)}` : ""; return `<div class="li" style="display:block">
+      <span class="spread" style="display:flex"><span><b>${esc(g.nama)}</b> <span class="small muted">${win} · ${g.trx} trx</span></span></span>
+      <span style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px 10px;margin-top:6px">${kt("Total", g.total)}${kt("QRIS", g.qris)}${kt("Transfer", g.tf)}${lk ? kt("Pengeluaran", g.keluar, "var(--bad)") : ""}${kt("Tunai", g.tunai)}${lk ? kt("Tunai setelah pengeluaran", g.tunai - g.keluar, "var(--ok)") : ""}</span></div>`; }).join("")}</div>`;
+  }
   const sumber = [["Sewa PS", masuk.sewa, "var(--play)"], ...katBaris(masuk)];
   html += `<h3 style="margin-top:14px;margin-bottom:8px">Sumber pemasukan</h3><div class="stat-grid">${sumber.map(([l, v, c]) => `
     <div class="sum"><span class="label">${l}</span><b class="num" style="font-size:15px">${rp(v)}</b>${bar(v, masuk.total, c)}</div>`).join("")}</div>${masuk.diskon ? `<div class="small muted" style="margin-top:6px">Angka di atas sebelum diskon. Diskon diberikan ${rp(masuk.diskon)}, sudah dikurangi dari total masuk.</div>` : ""}`;
