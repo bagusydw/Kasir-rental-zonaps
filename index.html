@@ -339,7 +339,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <div class="chips" id="aturChips"></div>
     <div id="a-pengaturan" class="view">
     <h2>Pengaturan</h2>
-    <div class="small muted" id="verInfo">Versi aplikasi: 19 Des 2026 jam 10.00 (kas besar, menu terlaris)</div>
+    <div class="small muted" id="verInfo">Versi aplikasi: 19 Des 2026 jam 14.00 (transaksi per shift)</div>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
     <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
@@ -3904,6 +3904,17 @@ async function muatLaporan() {
 }
 
 function bar(v, max, warna) { return `<div class="bar"><i style="width:${max ? Math.max(0, Math.round(v / max * 100)) : 0}%;background:${warna}"></i></div>`; }
+function grupShiftTrx(trxList) {
+  const bm = { ...LAP.shift, ...SHIFT }, gr = new Map();
+  const dapat = w => { const f = Object.entries(bm).filter(([, x]) => x.buka <= w && (!x.tutup || x.tutup > w)).pop(); return f ? f[0] : ""; };
+  for (const e of trxList) {
+    const t = e[1], sid = t.shiftId || dapat(t.waktu), key = sid || "n:" + (t.kasir || "");
+    let g = gr.get(key);
+    if (!g) { g = { key, sid, nama: sid ? ((bm[sid] && bm[sid].kasir) || t.shiftKasir || t.kasir || "?") : (t.kasir || "Tanpa nama") + " (di luar shift)", rows: [], total: 0, t0: t.waktu, t1: t.waktu }; gr.set(key, g); }
+    g.rows.push(e); g.total += Number(t.total) || 0; if (t.waktu < g.t0) g.t0 = t.waktu; if (t.waktu > g.t1) g.t1 = t.waktu;
+  }
+  return [...gr.values()].sort((x, y) => y.t1 - x.t1).map(g => { const x = bm[g.sid]; g.win = x ? `${jam(x.buka)}–${x.status === "buka" || !x.tutup ? "sekarang" : jam(x.tutup)}` : `transaksi ${jam(g.t0)}–${jam(g.t1)}`; g.aktif = !!(x && (x.status === "buka" || !x.tutup)); return g; });
+}
 function renderLaporan() {
   const penuh = bolehPenuh();
   $("#periodeNav").hidden = !penuh; $("#periodeChips").hidden = false;
@@ -4068,10 +4079,13 @@ function renderLaporan() {
       </tbody></table></div>${kasirTak ? `<div class="small muted" style="margin-top:6px">${kasirTak} hari lama belum punya data per kasir, jadi belum ikut dihitung di tabel ini.</div>` : ""}`;
   }
   if (a === b) {
-    html += `<h3 style="margin-top:14px;margin-bottom:8px">Transaksi</h3>` + (trxList.length ? `<div class="list">${trxList.map(([id, t]) => `
+    const barisTrx = ([id, t]) => `
       <button class="li tap" data-trx="${esc(id)}"><span class="mono num small muted">${jam(t.waktu)}</span>
-        <span class="grow"><span class="t1" style="display:block">${esc(t.sumber)}</span><span class="t2">${t.menit ? "Main " + durasiPendek(t.menit) : ""}${t.menit && (t.items || []).length ? " · " : ""}${(t.items || []).length ? (t.items.reduce((s, i) => s + i.qty, 0)) + " item" : ""}</span></span>
-        <b class="num">${rp(t.total)}</b></button>`).join("")}</div>` : `<div class="empty">Belum ada transaksi di tanggal ini.</div>`);
+        <span class="grow"><span class="t1" style="display:block">${esc(t.sumber)}</span><span class="t2">${t.menit ? "Main " + durasiPendek(t.menit) : ""}${t.menit && (t.items || []).length ? " · " : ""}${(t.items || []).length ? (t.items.reduce((q, i) => q + i.qty, 0)) + " item" : ""}${t.kasir && t.shiftKasir && t.kasir !== t.shiftKasir ? " · input " + esc(t.kasir) : ""}</span></span>
+        <b class="num">${rp(t.total)}</b></button>`;
+    html += `<h3 style="margin-top:14px;margin-bottom:4px">Transaksi per shift</h3>` + (trxList.length ? `<div class="small muted" style="margin-bottom:8px">Dikelompokkan menurut shift petugas yang bertugas. Input pemilik ikut shift yang sedang berjalan.</div>` + grupShiftTrx(trxList).map(g => `
+      <div class="spread" style="display:flex;align-items:baseline;gap:8px;margin:12px 2px 6px"><span><b style="font-size:15px">Shift ${esc(g.nama)}</b>${g.aktif ? ` <span class="small" style="color:var(--ok)">● berjalan</span>` : ""} <span class="small muted">${g.win} · ${g.rows.length} trx</span></span><b class="num">${rp(g.total)}</b></div>
+      <div class="list">${g.rows.map(barisTrx).join("")}</div>`).join("") : `<div class="empty">Belum ada transaksi di tanggal ini.</div>`);
   } else if (penuh) html += `<div class="small muted" style="margin-top:10px">Rincian tiap transaksi ada di tampilan Harian.</div>`;
   box.innerHTML = html;
 }
