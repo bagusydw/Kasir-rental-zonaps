@@ -339,7 +339,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <div class="chips" id="aturChips"></div>
     <div id="a-pengaturan" class="view">
     <h2>Pengaturan</h2>
-    <div class="small muted" id="verInfo">Versi aplikasi: 19 Des 2026 jam 14.00 (transaksi per shift)</div>
+    <div class="small muted" id="verInfo">Versi aplikasi: 21 Des 2026 jam 11.00 (cek modal shift)</div>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
     <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
@@ -2020,10 +2020,28 @@ const PAD_SVG = '<svg class="pad" viewBox="0 0 30 20" fill="none" stroke="curren
 function shiftBuka() { const e = Object.entries(SHIFT).filter(([, x]) => x.status === "buka").sort((a, b) => b[1].buka - a[1].buka)[0]; return e ? { id: e[0], ...e[1] } : null; }
 function renderShiftBar() {
   const el = $("#shiftBar"); if (!el) return; const sh = shiftBuka();
-  el.innerHTML = sh ? `<div class="list" style="padding:10px 12px;display:flex;align-items:center;flex-wrap:wrap;gap:10px"><span class="dotk" style="background:var(--ok);margin:0"></span><div class="grow" style="min-width:0"><div class="t1" style="font-weight:600;overflow:hidden;text-overflow:ellipsis">Shift ${esc(sh.kasir)}</div><div class="small muted">Sejak ${jam(sh.buka)} · modal ${rp(sh.modal)}${Date.now() - sh.buka >= 12 * 3600e3 ? ` <b style="color:var(--bad)">· sudah ${Math.floor((Date.now() - sh.buka) / 3600e3)} jam, jangan lupa tutup shift</b>` : ""}</div></div><button class="btn ghost" id="shiftLap">Laporan</button><button class="btn" id="shiftTutup">Tutup shift</button>${CFG.kunciPin ? `<button class="btn primary" id="shiftPindah" style="flex:1 1 100%">Pindah shift ke kasir berikutnya</button>` : ""}</div>`
+  el.innerHTML = sh ? `<div class="list" style="padding:10px 12px;display:flex;align-items:center;flex-wrap:wrap;gap:10px"><span class="dotk" style="background:var(--ok);margin:0"></span><div class="grow" style="min-width:0"><div class="t1" style="font-weight:600;overflow:hidden;text-overflow:ellipsis">Shift ${esc(sh.kasir)}</div><div class="small muted">Sejak ${jam(sh.buka)} · modal <u id="shiftModal" style="cursor:pointer;text-decoration:underline dotted">${rp(sh.modal)} ✎</u>${Date.now() - sh.buka >= 12 * 3600e3 ? ` <b style="color:var(--bad)">· sudah ${Math.floor((Date.now() - sh.buka) / 3600e3)} jam, jangan lupa tutup shift</b>` : ""}</div></div><button class="btn ghost" id="shiftLap">Laporan</button><button class="btn" id="shiftTutup">Tutup shift</button>${CFG.kunciPin ? `<button class="btn primary" id="shiftPindah" style="flex:1 1 100%">Pindah shift ke kasir berikutnya</button>` : ""}</div>`
     : `<div class="list" style="padding:10px 12px;display:flex;align-items:center;gap:10px"><span class="dotk" style="background:var(--muted);margin:0"></span><div class="grow small muted">Shift belum dibuka</div><button class="btn primary" id="shiftBuka">Buka shift</button></div>`;
 }
-$("#shiftBar").onclick = e => { if (e.target.closest("#shiftBuka")) bukaShift(); const t = e.target.closest("#shiftTutup"); if (t) { const sh = shiftBuka(); if (sh) tutupShift(sh.id); } const l = e.target.closest("#shiftLap"); if (l) { const sh = shiftBuka(); if (sh) shiftSementara(sh.id); } const pd = e.target.closest("#shiftPindah"); if (pd) { const sh = shiftBuka(); if (sh) tutupShift(sh.id, true); } };
+$("#shiftBar").onclick = e => { if (e.target.closest("#shiftModal")) { const sh = shiftBuka(); if (sh) ubahModalShift(sh.id); return; } if (e.target.closest("#shiftBuka")) bukaShift(); const t = e.target.closest("#shiftTutup"); if (t) { const sh = shiftBuka(); if (sh) tutupShift(sh.id); } const l = e.target.closest("#shiftLap"); if (l) { const sh = shiftBuka(); if (sh) shiftSementara(sh.id); } const pd = e.target.closest("#shiftPindah"); if (pd) { const sh = shiftBuka(); if (sh) tutupShift(sh.id, true); } };
+function ubahModalShift(id, info) {
+  const sh = SHIFT[id] || (info && info.sh); if (!sh) return;
+  const boleh = isPemilik() || (SESI && sh.kasirId === SESI.id);
+  if (!boleh) { toast("Modal awal hanya bisa diubah pemilik atau kasir shift ini."); return; }
+  const awal = Number(sh.modal) || 0;
+  sheet(`<h2>${info ? "Cek modal awal" : "Ubah modal awal"}</h2>
+    <div class="muted small">Shift ${esc(sh.kasir)} · sejak ${jam(sh.buka)}</div>
+    ${info ? `<div class="notice">Shift dibuka otomatis dengan modal <b>${rp(awal)}</b>${info.dari ? ` (sisa uang dari shift ${esc(info.dari)})` : ""}. Kalau uang di laci sebenarnya berbeda, ubah di sini. Laci kosong: isi 0.</div>` : ""}
+    <label class="form" style="gap:6px"><span class="label">Uang awal di laci (modal kas)</span><input class="field num" id="mdBaru" type="number" inputmode="numeric" min="0" value="${awal}"></label>
+    <button class="btn primary block" id="mdOk">${info ? "Simpan" : "Simpan perubahan"}</button>
+    <button class="btn ghost block" data-close>${info ? "Sudah sesuai" : "Batal"}</button>`, el => {
+      el.querySelector("#mdOk").onclick = async ev => {
+        const baru = Math.max(0, Math.round(Number(el.querySelector("#mdBaru").value) || 0)); ev.target.disabled = true;
+        try { if (baru !== awal) await aman(() => Store.update("shift", id, { modal: baru, modalSemula: Number.isFinite(Number(sh.modalSemula)) && sh.modalSemula !== undefined ? sh.modalSemula : awal, modalDiubah: Date.now() })); tutup(); toast(baru !== awal ? `Modal awal diubah ke ${rp(baru)}` : "Modal awal tetap"); }
+        catch (e) { ev.target.disabled = false; }
+      };
+    });
+}
 async function bukaShift(modalAwal) {
   if (perluLogin("Buka shift butuh akun yang sedang login. Masuk dulu dengan nama dan PIN-mu.")) return;
   if (shiftBuka()) { toast("Shift sudah terbuka. Tutup dulu sebelum membuka yang baru."); return; }
@@ -2106,8 +2124,9 @@ async function autoShift() {
     const m = await Store.get("shift", [["status", "==", "tutup"]], 300);
     if (shiftBuka() || !SESI) return;
     const l = Object.values(m).sort((a, b) => (b.tutup || 0) - (a.tutup || 0))[0], modal = l ? modalNext(l) : 0;
-    await aman(() => Store.set("shift", Store.newId("sh"), { kasir: SESI.nama, kasirId: SESI.id, buka: Date.now(), tanggal: dayKey(), modal, status: "buka", tutup: 0, otomatis: true }));
-    toast(`Shift ${SESI.nama} dibuka otomatis. Modal ${rp(modal)}${l ? " dari uang akhir shift sebelumnya" : ""}.`, 5000);
+    const nid = Store.newId("sh"), dok = { kasir: SESI.nama, kasirId: SESI.id, buka: Date.now(), tanggal: dayKey(), modal, status: "buka", tutup: 0, otomatis: true };
+    await aman(() => Store.set("shift", nid, dok));
+    if (modal > 0) ubahModalShift(nid, { sh: dok, dari: l ? l.kasir : "" }); else toast(`Shift ${SESI.nama} dibuka otomatis. Modal ${rp(modal)}.`, 5000);
   } catch (e) {} finally { autoBusy = false; }
 }
 async function serahBukaShift() {
@@ -2115,7 +2134,7 @@ async function serahBukaShift() {
   const x = serahAmbil();
   if (!x) { const o = shiftBuka(); if (o && o.kasirId && o.kasirId !== SESI.id) shiftBeda(o); else if (!o) autoShift(); return; }
   serahHapus(); if (shiftBuka()) return;
-  try { await aman(() => Store.set("shift", Store.newId("sh"), { kasir: SESI.nama, kasirId: SESI.id, buka: Date.now(), tanggal: dayKey(), modal: x.modal, status: "buka", tutup: 0 })); toast(`Shift ${SESI.nama} dibuka otomatis. Modal ${rp(x.modal)} dari ${x.dari}.`); } catch (e) {}
+  try { const nid = Store.newId("sh"), dok = { kasir: SESI.nama, kasirId: SESI.id, buka: Date.now(), tanggal: dayKey(), modal: x.modal, status: "buka", tutup: 0 }; await aman(() => Store.set("shift", nid, dok)); if (x.modal > 0) ubahModalShift(nid, { sh: dok, dari: x.dari }); else toast(`Shift ${SESI.nama} dibuka otomatis. Modal ${rp(x.modal)}.`); } catch (e) {}
 }
 function ringkasShift(sh, baru, sementara, pindah) {
   const tx = shiftTeks(sh, sementara), tg = new Date(sh.buka);
