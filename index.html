@@ -339,7 +339,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <div class="chips" id="aturChips"></div>
     <div id="a-pengaturan" class="view">
     <h2>Pengaturan</h2>
-    <div class="small muted" id="verInfo">Versi aplikasi: 21 Des 2026 jam 11.00 (cek modal shift)</div>
+    <div class="small muted" id="verInfo">Versi aplikasi: 22 Des 2026 jam 09.30 (tambah pesanan, bayar paket di depan, ubah nominal)</div>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
     <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
@@ -1995,13 +1995,14 @@ function setSync(cls, txt) { const s = $("#sync"); s.className = "sync " + cls; 
 /* ---------- billing ---------- */
 const tarifMeja = m => Number(m.tarif) || Number(CFG.tarif) || 0;
 function tagihan(m, now = Date.now()) {
-  if (m.tipe === "nongkrong" || m.status !== "main" || !m.mulai) return { menit: 0, tagihMenit: 0, biaya: 0, sisa: null };
+  if (m.tipe === "nongkrong" || m.status !== "main" || !m.mulai) return { menit: 0, tagihMenit: 0, biaya: 0, biayaPenuh: 0, sewaLunas: 0, sisa: null };
   const menit = Math.max(0, (now - m.mulai) / 60000);
   const blok = Math.max(1, Number(CFG.blok) || 15);
   let tagihMenit = Math.max(blok, Math.ceil(menit / blok) * blok);
   if (m.paketMenit) tagihMenit = Math.max(m.paketMenit, tagihMenit);
   const sisa = m.paketMenit ? m.paketMenit - menit : null;
-  return { menit, tagihMenit, biaya: Math.round(tagihMenit / 60 * tarifMeja(m)), sisa };
+  const penuh = Math.round(tagihMenit / 60 * tarifMeja(m)), lunas = Math.min(penuh, Math.max(0, Number(m.sewaLunas) || 0));
+  return { menit, tagihMenit, biaya: penuh - lunas, biayaPenuh: penuh, sewaLunas: lunas, sisa };
 }
 const totalPesanan = arr => (arr || []).reduce((a, it) => it.lunas ? a : a + it.harga * it.qty, 0);
 const isNgk = m => !!m && m.tipe === "nongkrong";
@@ -2226,7 +2227,7 @@ function tickMeja() {
         if (t.sisa <= 0 && !sudahBunyi.has(id + m.mulai)) { sudahBunyi.add(id + m.mulai); bunyi(); toast(`${m.nama}: waktu paket habis`, 4000); }
       } else { st.textContent = "Main"; tm.textContent = durasi(t.menit); }
       const n = (m.pesanan || []).reduce((a, i) => i.lunas ? a : a + i.qty, 0), adaLunas = (m.pesanan || []).some(i => i.lunas);
-      bl.textContent = rp(t.biaya + totalPesanan(m.pesanan)) + (n ? ` · ${n} pesanan` : "") + (adaLunas ? " · sebagian lunas" : "");
+      bl.textContent = rp(t.biaya + totalPesanan(m.pesanan)) + (n ? ` · ${n} pesanan` : "") + (adaLunas ? " · sebagian lunas" : "") + (t.sewaLunas ? " · paket lunas" : "");
     } else { st.textContent = "Kosong"; tm.textContent = "—"; bl.textContent = isNgk(m) ? "Siap ditempati" : "Siap dipakai"; }
   }
   $("#sMain").textContent = main; $("#sKosong").textContent = kosong; $("#sJalan").textContent = rp(jalan);
@@ -2253,7 +2254,7 @@ function bukaMeja(id) {
     return;
   }
   if (m.status !== "main") {
-    let paket = 0;
+    let paket = 0, pelDraft = "";
     const draw = () => sheet(`
       <h2>${esc(m.nama)}</h2>
       <div class="muted small">Tarif ${rp(tarifMeja(m))}/jam</div>
@@ -2263,15 +2264,21 @@ function bukaMeja(id) {
         </div>
         <div class="small muted" style="margin-top:8px">${paket ? `Bayar paket ${rp(paket/60*tarifMeja(m))}. Lebih dari ${paket/60} jam dihitung tambahan.` : "Dihitung sesuai lama main."}</div>
       </div>
-      <label class="form" style="gap:6px"><span class="label">Pelanggan (opsional)</span><input class="field" id="mPel" list="dlPel" placeholder="Nama pelanggan" autocomplete="off"></label>
+      <label class="form" style="gap:6px"><span class="label">Pelanggan (opsional)</span><input class="field" id="mPel" list="dlPel" placeholder="Nama pelanggan" autocomplete="off" value="${esc(pelDraft)}"></label>
+      ${paket ? `<button class="btn primary block" id="bayarDepan">Bayar paket di depan · ${rp(Math.round(paket / 60 * tarifMeja(m)))}</button>` : ""}
+      <button class="btn block" id="mulaiPesan">Mulai &amp; tambah pesanan</button>
       <button class="btn play block" id="mulai">Mulai main</button>
       <button class="btn ghost block" data-close>Tutup</button>`, el => {
-        el.querySelector("#seg").onclick = e => { const b = e.target.closest("[data-p]"); if (b) { paket = +b.dataset.p; draw(); } };
-        el.querySelector("#mulai").onclick = async () => {
+        el.querySelector("#seg").onclick = e => { const b = e.target.closest("[data-p]"); if (b) { pelDraft = el.querySelector("#mPel").value; paket = +b.dataset.p; draw(); } };
+        const mulaiMeja = async () => {
+          if (MEJA[id] && MEJA[id].status === "main") { toast("Meja itu sudah dipakai."); tutup(); return false; }
           const pel = await pastikanPelanggan(el.querySelector("#mPel").value).catch(() => null);
-          await aman(() => Store.update("meja", id, { status: "main", mulai: Date.now(), paketMenit: paket, pesanan: [], pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" }));
-          tutup(); toast(`${m.nama} mulai main`);
+          await aman(() => Store.update("meja", id, { status: "main", mulai: Date.now(), paketMenit: paket, pesanan: [], sewaLunas: 0, sewaMenit: 0, pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" }));
+          return true;
         };
+        el.querySelector("#mulai").onclick = async ev => { ev.target.disabled = true; try { if (await mulaiMeja()) { tutup(); toast(`${m.nama} mulai main`); } } finally { ev.target.disabled = false; } };
+        el.querySelector("#mulaiPesan").onclick = async ev => { ev.target.disabled = true; try { if (await mulaiMeja()) { tutup(); toast(`${m.nama} mulai main. Pilih pesanan.`); target = id; gantiTab("kasir"); } } finally { ev.target.disabled = false; } };
+        const bd = el.querySelector("#bayarDepan"); if (bd) bd.onclick = () => bayarPaketDepan(id, paket, { mulai: true, nama: el.querySelector("#mPel").value.trim() });
       });
     draw(); return;
   }
@@ -2284,7 +2291,8 @@ function bukaMeja(id) {
       <div class="row" style="align-items:flex-end;gap:8px;margin:6px 0"><label class="form" style="gap:4px;flex:1"><span class="label">Pelanggan</span><input class="field" id="dPel" list="dlPel" placeholder="Pilih atau ketik nama baru" autocomplete="off" value="${esc(mm.pelanggan || "")}"></label><button class="btn" id="dPelOk">Simpan</button></div>
       <div id="dBaru" hidden style="margin:-2px 0 8px">${izinRel() ? `<label class="form" style="gap:4px"><span class="label">No. HP (opsional) · pelanggan baru akan disimpan</span><input class="field" id="dHp" type="tel" inputmode="tel" placeholder="08xxxxxxxxxx" autocomplete="off"></label>` : `<div class="small muted">Nama ini belum terdaftar dan tidak akan disimpan (tidak ada izin menambah pelanggan).</div>`}</div>
       <div class="list" style="padding:4px 14px">
-        ${isNgk(mm) ? "" : `<div class="totline"><span>Main ${esc(durasiPendek(t.menit))}${mm.paketMenit ? ` (paket ${mm.paketMenit/60} jam)` : ""}<br><span class="small muted">ditagih ${esc(durasiPendek(t.tagihMenit))} × ${rp(tarifMeja(mm))}/jam</span></span><b class="num">${rp(t.biaya)}</b></div>`}
+        ${isNgk(mm) ? "" : `<div class="totline"><span>Main ${esc(durasiPendek(t.menit))}${mm.paketMenit ? ` (paket ${mm.paketMenit/60} jam)` : ""}<br><span class="small muted">ditagih ${esc(durasiPendek(t.tagihMenit))} × ${rp(tarifMeja(mm))}/jam</span></span><b class="num">${rp(t.biayaPenuh)}</b></div>`}
+        ${t.sewaLunas ? `<div class="totline small muted"><span>Sudah dibayar di depan (paket)</span><b class="num out-c">− ${rp(t.sewaLunas)}</b></div>` : ""}
       </div>
       <div class="spread"><h3>Pesanan</h3><button class="btn" id="tambahPesan">+ Tambah pesanan</button></div>
       ${ps.length ? `<div class="list">${ps.map((it, i) => `
@@ -2293,7 +2301,8 @@ function bukaMeja(id) {
           <b class="num" style="min-width:80px;text-align:right">${rp(it.harga*it.qty)}</b></div>`).join("")}</div>`
         : `<div class="empty">Belum ada pesanan makanan/minuman.</div>`}
       ${sdh ? `<div class="totline small muted"><span>Sudah dibayar (pesanan lunas)</span><span class="num">${rp(sdh)}</span></div>` : ""}
-      <div class="totline grand"><span>${sdh ? "Sisa tagihan" : "Total"}</span><span class="num">${rp(t.biaya + totalPesanan(ps))}</span></div>
+      <div class="totline grand"><span>${(sdh || t.sewaLunas) ? "Sisa tagihan" : "Total"}</span><span class="num">${rp(t.biaya + totalPesanan(ps))}</span></div>
+      ${(mm.paketMenit && !t.sewaLunas && !isNgk(mm)) ? `<button class="btn block" id="bayarDepan">Bayar paket di depan · ${rp(Math.round(mm.paketMenit / 60 * tarifMeja(mm)))}</button>` : ""}
       ${belum.length ? `<button class="btn block" id="bayarSbg">Bayar sebagian pesanan</button>` : ""}
       <button class="btn primary block" id="bayar">Bayar &amp; selesai</button>
       <div class="row"><button class="btn ghost" style="flex:1" data-close>Tutup</button><button class="btn danger" style="flex:1" id="batal">${isNgk(mm) ? "Batalkan meja" : "Batalkan main"}</button></div>`,
@@ -2318,12 +2327,13 @@ function bukaMeja(id) {
         draw();
       });
       el.querySelector("#bayar").onclick = () => bayarMeja(id);
+      { const bd = el.querySelector("#bayarDepan"); if (bd) bd.onclick = () => bayarPaketDepan(id, mm.paketMenit, {}); }
       const sb = el.querySelector("#bayarSbg"); if (sb) sb.onclick = () => bayarSebagian(id);
       el.querySelector("#batal").onclick = async () => {
-        const ok = await konfirmasi(`Batalkan ${mm.nama}? Tidak ada tagihan baru yang dicatat.${belum.length ? " Pesanan yang belum dibayar dikembalikan ke stok." : ""}${sdh ? ` Pesanan yang sudah dibayar (${rp(sdh)}) tetap tercatat di laporan.` : ""}`, "Ya, batalkan");
+        const ok = await konfirmasi(`Batalkan ${mm.nama}? Tidak ada tagihan baru yang dicatat.${belum.length ? " Pesanan yang belum dibayar dikembalikan ke stok." : ""}${sdh ? ` Pesanan yang sudah dibayar (${rp(sdh)}) tetap tercatat di laporan.` : ""}${t.sewaLunas ? ` Paket yang sudah dibayar di depan (${rp(t.sewaLunas)}) tetap tercatat di laporan dan tidak dikembalikan otomatis.` : ""}`, "Ya, batalkan");
         if (!ok) { draw(); return; }
         for (const it of ps) if (!it.lunas && it.pid && PROD[it.pid]) await ubahStok(it.pid, it.qty).catch(() => {});
-        await aman(() => Store.update("meja", id, { status: "kosong", mulai: 0, paketMenit: 0, pesanan: [], pelanggan: "", pelangganId: "" }));
+        await aman(() => Store.update("meja", id, { status: "kosong", mulai: 0, paketMenit: 0, pesanan: [], sewaLunas: 0, sewaMenit: 0, pelanggan: "", pelangganId: "" }));
         tutup(); toast(`${mm.nama} dibatalkan`);
       };
     });
@@ -2334,19 +2344,51 @@ function bukaMeja(id) {
 function bayarMeja(id) {
   const m = MEJA[id]; const t = tagihan(m); const ps = m.pesanan || [];
   const belum = ps.filter(x => !x.lunas), sdh = ps.filter(x => x.lunas).reduce((a, x) => a + x.harga * x.qty, 0);
-  const total = t.biaya + totalPesanan(ps);
-  formBayar(total, `${m.nama}${isNgk(m) ? "" : " · main " + durasiPendek(t.menit)}${sdh ? " · sisa tagihan" : ""}`, async (diterima, metode, pl) => {
+  const total = t.biaya + totalPesanan(ps), sMenit = t.sewaLunas ? (Number(m.sewaMenit) || 0) : 0;
+  if (total <= 0 && t.sewaLunas) {
+    konfirmasi(`${m.nama}: paket sudah dibayar di depan dan tidak ada tagihan lagi. Selesaikan meja ini?`, "Ya, selesai").then(async ok => {
+      if (!ok) { bukaMeja(id); return; }
+      await aman(() => Store.update("meja", id, { status: "kosong", mulai: 0, paketMenit: 0, pesanan: [], sewaLunas: 0, sewaMenit: 0, pelanggan: "", pelangganId: "" }));
+      if (target === id) target = "langsung";
+      tutup(); toast(`${m.nama} selesai. Tidak ada tagihan tambahan.`);
+    });
+    return;
+  }
+  formBayar(total, `${m.nama}${isNgk(m) ? "" : " · main " + durasiPendek(t.menit)}${(sdh || t.sewaLunas) ? " · sisa tagihan" : ""}`, async (diterima, metode, pl) => {
     const pel = (pl && pl.nama) ? await pastikanPelanggan(pl.nama, pl.hp).catch(() => null) : null;
-    const trx = { tanggal: dayKey(), waktu: Date.now(), sumber: m.nama, mejaId: id, mulai: m.mulai, menit: Math.round(t.menit), tagihMenit: t.tagihMenit, paketMenit: m.paketMenit || 0,
-      biayaMain: t.biaya, items: belum.map(itemTrx), totalItem: totalPesanan(ps), total, diterima, metode, lunasSebelum: sdh || 0, oleh: MYID, kasir: namaSaya(), kasirId: (SESI && SESI.id) || MYID, pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" };
+    const trx = { tanggal: dayKey(), waktu: Date.now(), sumber: m.nama, mejaId: id, mulai: m.mulai, menit: Math.max(0, Math.round(t.menit - sMenit)), tagihMenit: Math.max(0, t.tagihMenit - sMenit), paketMenit: sMenit ? 0 : (m.paketMenit || 0),
+      biayaMain: t.biaya, items: belum.map(itemTrx), totalItem: totalPesanan(ps), total, diterima, metode, lunasSebelum: (sdh || 0) + (t.sewaLunas || 0), oleh: MYID, kasir: namaSaya(), kasirId: (SESI && SESI.id) || MYID, pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" };
     potongDiskon(trx, pl);
     const tid = Store.newId("t");
     await aman(() => Store.set("transaksi", tid, trx));
-    await aman(() => Store.update("meja", id, { status: "kosong", mulai: 0, paketMenit: 0, pesanan: [], pelanggan: "", pelangganId: "" }));
+    await aman(() => Store.update("meja", id, { status: "kosong", mulai: 0, paketMenit: 0, pesanan: [], sewaLunas: 0, sewaMenit: 0, pelanggan: "", pelangganId: "" }));
     if (target === id) target = "langsung";
     catatKunjungan(pel, trx.total);
     tutup(); selesaiBayar(trx, `${m.nama} lunas ${rp(trx.total)}`, pl && pl.cetak);
   }, { nama: m.pelanggan || "" });
+}
+/* Bayar paket di depan: sewa paket dibayar saat mulai (atau sesudahnya), sisanya dibayar saat selesai */
+function bayarPaketDepan(id, paket, o) {
+  o = o || {};
+  const m = MEJA[id]; if (!m || !paket) return;
+  const harga = Math.round(paket / 60 * tarifMeja(m));
+  formBayar(harga, `${m.nama} · paket ${paket / 60} jam, bayar di depan`, async (diterima, metode, pl) => {
+    const mm = MEJA[id];
+    if (!mm || (o.mulai ? mm.status === "main" : (mm.status !== "main" || mm.sewaLunas))) { toast("Meja itu sudah berubah. Ulangi."); tutup(); return; }
+    const pel = (pl && pl.nama) ? await pastikanPelanggan(pl.nama, pl.hp).catch(() => null) : null, now = Date.now();
+    const trx = { tanggal: dayKey(), waktu: now, sumber: mm.nama, mejaId: id, mulai: o.mulai ? now : mm.mulai, menit: paket, tagihMenit: paket, paketMenit: paket, biayaMain: harga,
+      items: [], totalItem: 0, total: harga, diterima, metode, bayarDepan: true, oleh: MYID, kasir: namaSaya(), kasirId: (SESI && SESI.id) || MYID, pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" };
+    potongDiskon(trx, pl);
+    await aman(() => Store.set("transaksi", Store.newId("t"), trx));
+    const upd = { sewaLunas: harga, sewaMenit: paket };
+    if (pel) { upd.pelanggan = pel.nama; upd.pelangganId = pel.id; }
+    if (o.mulai) Object.assign(upd, { status: "main", mulai: now, paketMenit: paket, pesanan: [] });
+    await aman(() => Store.update("meja", id, upd));
+    catatKunjungan(pel, trx.total, true);
+    tutup();
+    const cetak = pl && pl.cetak !== undefined ? pl.cetak : !!CFG.notaOtomatis;
+    selesaiBayar(trx, `Paket ${rp(trx.total)} dibayar di depan. ${mm.nama} mulai main`, cetak);
+  }, { nama: o.nama !== undefined ? o.nama : (m.pelanggan || "") });
 }
 /* Bayar sebagian: pesanan yang dipilih dibayar sekarang, sisanya tetap di nota meja */
 function bayarSebagian(id) {
@@ -2710,6 +2752,7 @@ function notaTeks(t) {
     L.push(kk(`  ${mulai}${durasiPendek(t.menit)}`, angka(t.biayaMain)));
   }
   for (const it of t.items || []) { L.push(it.nama.slice(0, w)); L.push(kk(`  ${it.qty} x ${angka(it.harga)}`, angka(it.harga * it.qty))); }
+  if (t.penyesuaian) L.push(kk("Penyesuaian", angka(t.penyesuaian)));
   L.push(garis);
   if (t.diskon) { L.push(kk("Subtotal", angka(t.totalAsli || (t.total + t.diskon)))); L.push(kk("Diskon", "-" + angka(t.diskon))); }
   L.push(kk("TOTAL", "Rp " + angka(t.total)));
@@ -2854,7 +2897,7 @@ const itemTrx = x => ({ nama: x.nama, kategori: x.kategori, harga: x.harga, harg
 async function ubahStok(pid, delta) { const p = PROD[pid]; if (!p) return; if (Store.inc) await Store.inc("produk", pid, "stok", delta); else await Store.update("produk", pid, { stok: (Number(p.stok) || 0) + delta }); }
 async function simpanKeMeja() {
   const id = target; let m = MEJA[id];
-  if (m && isNgk(m) && m.status !== "main") { await aman(() => Store.update("meja", id, { status: "main", mulai: Date.now(), paketMenit: 0, pesanan: [], pelanggan: "", pelangganId: "" })); m = { ...m, status: "main", pesanan: [] }; }
+  if (m && isNgk(m) && m.status !== "main") { await aman(() => Store.update("meja", id, { status: "main", mulai: Date.now(), paketMenit: 0, pesanan: [], sewaLunas: 0, sewaMenit: 0, pelanggan: "", pelangganId: "" })); m = { ...m, status: "main", pesanan: [] }; }
   if (!m || m.status !== "main") { toast("Meja itu sudah tidak aktif."); return; }
   const arr = (m.pesanan || []).map(x => ({ ...x }));
   for (const it of itemsDariCart()) { const ada = arr.find(x => x.pid === it.pid && x.harga === it.harga && !x.lunas); if (ada) ada.qty += it.qty; else arr.push(it); }
@@ -3773,29 +3816,75 @@ function formUbahTrx(id, t) {
   const staf = [["", "Pemilik"], ...Object.entries(KARY).filter(([, x]) => x.aktif !== false).map(([i, x]) => [i, x.nama])];
   if (t.kasir && !staf.some(x => x[1] === t.kasir)) staf.push([t.kasirId || "", t.kasir]);
   const sel0 = Math.max(0, staf.findIndex(x => x[1] === t.kasir)), jm0 = jam(t.waktu), online = t.metode === "online";
+  const items0 = (t.items || []).map(x => ({ ...x })), adaSewa = !!(t.biayaMain || t.menit || (t.mejaId && !online));
+  const num = v => Math.max(0, Math.round(Number(v) || 0));
   sheet(`<h2>Ubah transaksi</h2>
-    <div class="small muted">${esc(t.sumber)} · ${rp(t.total)}. Isi barang dan total tidak bisa diubah. Kalau salah input barang, hapus transaksinya lalu catat ulang.</div>
+    <div class="small muted">${esc(t.sumber)} · total sekarang ${rp(t.total)}. Nominal, harga, dan jumlah barang bisa diubah di bawah.</div>
     <div class="form">
       <div class="two"><label>Tanggal<input class="field" id="uTgl" type="date" value="${esc(t.tanggal)}" max="${dayKey()}"></label><label>Jam<input class="field" id="uJam" type="time" value="${jm0}"></label></div>
+      <div class="label" style="margin-top:4px">Nominal</div>
+      ${adaSewa ? `<label>Biaya sewa main (Rp)<input class="field num" id="uSewa" type="number" inputmode="numeric" min="0" value="${num(t.biayaMain)}"></label>` : ""}
+      ${items0.map((it, i) => `<div class="li" style="padding:6px 0;gap:8px;align-items:flex-end"><div class="grow" style="min-width:0"><div class="t1">${esc(it.nama)}</div></div>
+        <label style="width:96px">Harga<input class="field num" data-ih="${i}" type="number" inputmode="numeric" min="0" value="${num(it.harga)}"></label>
+        <label style="width:64px">Jml<input class="field num" data-iq="${i}" type="number" inputmode="numeric" min="0" value="${num(it.qty)}"></label></div>`).join("")}
+      <label>Diskon (Rp)<input class="field num" id="uDisk" type="number" inputmode="numeric" min="0" value="${num(t.diskon)}"></label>
+      <label>Total (Rp)<input class="field num" id="uTotal" type="number" inputmode="numeric" min="0" value="${num(t.total)}"></label>
+      <div class="small muted" id="uInfo"></div>
+      ${items0.length ? `<label class="toggle"><input type="checkbox" id="uStok" checked><span><b>Sesuaikan stok barang</b><br><span class="small muted">Kalau jumlah barang diubah, stok ikut naik atau turun sesuai selisihnya.</span></span></label>` : ""}
       <label>Kasir<select class="field" id="uKasir">${staf.map(([i, n], ix) => `<option value="${esc(i)}" ${ix === sel0 ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
       <label>Dibayar dengan<select class="field" id="uMetode" ${online ? "disabled" : ""}>${online ? `<option value="online" selected>Aplikasi online</option>` : ["tunai", "qris", "transfer"].map(m => `<option value="${m}" ${(t.metode || "tunai") === m ? "selected" : ""}>${METODE[m]}</option>`).join("")}</select></label>
       <label>Pelanggan<input class="field" id="uPel" value="${esc(t.pelanggan || "")}" placeholder="Boleh kosong"></label>
       <label>Catatan<input class="field" id="uCat" value="${esc(t.catatan || "")}" placeholder="Boleh kosong"></label>
       <button class="btn primary block" id="uOk">Simpan perubahan</button><button class="btn ghost block" data-close>Batal</button>
     </div>`, el => {
-    el.querySelector("#uOk").onclick = async ev => {
-      const tgl = el.querySelector("#uTgl").value, jm = el.querySelector("#uJam").value || jm0;
+    const q = x => el.querySelector(x);
+    const baca = () => {
+      const sewa = adaSewa ? num(q("#uSewa").value) : num(t.biayaMain);
+      const its = items0.map((it, i) => ({ ...it, harga: num(el.querySelector(`[data-ih="${i}"]`).value), qty: num(el.querySelector(`[data-iq="${i}"]`).value) }));
+      const sum = sewa + its.reduce((a, x) => a + x.harga * x.qty, 0), disk = Math.min(num(q("#uDisk").value), sum);
+      return { sewa, its, sum, disk, comp: sum - disk };
+    };
+    let manual = false;
+    const hitung = () => {
+      const r = baca(); if (!manual) q("#uTotal").value = r.comp;
+      const T = num(q("#uTotal").value), d = T - r.comp;
+      q("#uInfo").textContent = `Rincian ${rp(r.sum)}${r.disk ? ` − diskon ${rp(r.disk)}` : ""} = ${rp(r.comp)}.` + (d < 0 ? ` Total lebih kecil ${rp(-d)}, dicatat sebagai tambahan diskon.` : d > 0 ? ` Total lebih besar ${rp(d)}, dicatat sebagai penyesuaian.` : "");
+    };
+    el.querySelectorAll("#uSewa,[data-ih],[data-iq],#uDisk").forEach(i => i.addEventListener("input", () => { manual = false; hitung(); }));
+    q("#uTotal").addEventListener("input", () => { manual = true; hitung(); });
+    hitung();
+    q("#uOk").onclick = async ev => {
+      const tgl = q("#uTgl").value, jm = q("#uJam").value || jm0;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl)) { toast("Isi tanggalnya."); return; }
       const waktu = new Date(`${tgl}T${jm}:00`).getTime();
       if (isNaN(waktu)) { toast("Tanggal atau jam tidak valid."); return; }
       if (waktu > Date.now() + 60000) { toast("Tanggal dan jam tidak boleh di masa depan."); return; }
-      const sel = el.querySelector("#uKasir"), kid = sel.value, knm = sel.options[sel.selectedIndex].text, metode = online ? "online" : el.querySelector("#uMetode").value, pel = el.querySelector("#uPel").value.trim();
-      const patch = { tanggal: tgl, waktu, kasir: knm, kasirId: kid || "pemilik", metode, pelanggan: pel, catatan: el.querySelector("#uCat").value.trim(), diubah: Date.now(), diubahOleh: namaSaya() || "Pemilik" };
+      const r = baca(), T = num(q("#uTotal").value);
+      if (T <= 0) { toast("Total harus lebih dari nol. Kalau transaksi salah, hapus saja."); return; }
+      let disk = r.disk, pen = 0;
+      if (T < r.comp) disk += r.comp - T; else if (T > r.comp) pen = T - r.comp;
+      const its = r.its.filter(x => x.qty > 0);
+      const sel = q("#uKasir"), kid = sel.value, knm = sel.options[sel.selectedIndex].text, metode = online ? "online" : q("#uMetode").value, pel = q("#uPel").value.trim();
+      const patch = { tanggal: tgl, waktu, kasir: knm, kasirId: kid || "pemilik", metode, pelanggan: pel, catatan: q("#uCat").value.trim(), diubah: Date.now(), diubahOleh: namaSaya() || "Pemilik" };
       if (pel !== (t.pelanggan || "")) patch.pelangganId = "";
-      if (metode !== (t.metode || "tunai") && metode !== "tunai") patch.diterima = t.total;
+      if (T !== num(t.total) || r.sewa !== num(t.biayaMain) || JSON.stringify(its) !== JSON.stringify(items0)) {
+        patch.biayaMain = r.sewa; patch.items = its; patch.totalItem = its.reduce((a, x) => a + x.harga * x.qty, 0);
+        patch.total = T; patch.diskon = disk; patch.totalAsli = disk ? T + disk : 0; patch.penyesuaian = pen;
+        if (t.totalSemula === undefined) patch.totalSemula = t.total;
+        if (t.komisi && num(t.total) > 0) patch.komisi = Math.round(t.komisi * T / num(t.total));
+      }
+      const tot = patch.total !== undefined ? patch.total : t.total, kom = patch.komisi !== undefined ? patch.komisi : (t.komisi || 0);
+      if (metode === "online") patch.diterima = tot - kom;
+      else if (metode === "tunai") patch.diterima = Math.max(num(t.diterima), tot);
+      else patch.diterima = tot;
       ev.target.disabled = true;
       try {
         await aman(() => Store.update("transaksi", id, patch));
+        const st = q("#uStok");
+        if (st && st.checked) for (let i = 0; i < r.its.length; i++) {
+          const d = num(items0[i].qty) - r.its[i].qty; if (!d) continue;
+          const e = Object.entries(PROD).find(([, x]) => x.nama === items0[i].nama); if (e) await ubahStok(e[0], d).catch(() => {});
+        }
         for (const d of new Set([t.tanggal, tgl])) if (d < hariIni) await hitungRekap(d).catch(() => {});
         tutup(); toast("Transaksi diubah"); muatLaporan();
       } catch (e) { ev.target.disabled = false; }
@@ -4297,8 +4386,11 @@ function detailTrx(id) {
       ${t.susulan ? `<div class="totline small muted"><span>Dicatat susulan oleh ${esc(t.dicatatOleh || "pemilik")}</span><span class="num">${jam(t.dicatat || t.waktu)}</span></div>` : ""}
       ${(t.menit || t.biayaMain) ? `<div class="totline"><span>Main ${durasiPendek(t.menit || 0)}</span><span class="num">${rp(t.biayaMain)}</span></div>` : ""}
       ${(t.items || []).map(i => `<div class="totline"><span>${i.qty}× ${esc(i.nama)}</span><span class="num">${rp(i.harga * i.qty)}</span></div>`).join("")}
+      ${t.penyesuaian ? `<div class="totline"><span>Penyesuaian</span><span class="num">${rp(t.penyesuaian)}</span></div>` : ""}
       ${t.diskon ? `<div class="totline small muted"><span>Subtotal</span><span class="num">${rp(t.totalAsli || (t.total + t.diskon))}</span></div><div class="totline"><span>Diskon</span><b class="num out-c">− ${rp(t.diskon)}</b></div>` : ""}
       <div class="totline grand"><span>Total</span><span class="num">${rp(t.total)}</span></div>
+      ${t.bayarDepan ? `<div class="totline small muted"><span>Paket dibayar di depan</span><span></span></div>` : ""}
+      ${(t.totalSemula !== undefined && t.totalSemula !== t.total) ? `<div class="totline small muted"><span>Diubah dari ${rp(t.totalSemula)}${t.diubahOleh ? " oleh " + esc(t.diubahOleh) : ""}</span><span></span></div>` : ""}
       ${t.komisi ? `<div class="totline small muted"><span>Komisi aplikasi</span><span class="num">− ${rp(t.komisi)}</span></div>` : ""}
       <div class="totline small muted"><span>${(t.metode || "tunai") === "tunai" ? "Tunai diterima / kembali" : "Dibayar via"}</span><span class="num">${(t.metode || "tunai") === "tunai" ? `${rp(t.diterima)} / ${rp((t.diterima || 0) - t.total)}` : METODE[t.metode]}</span></div>
     </div>
