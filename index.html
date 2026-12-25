@@ -299,7 +299,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
   <!-- STOK -->
   <section class="view" id="v-stok" hidden>
     <div class="spread"><h2>Stok</h2><div class="row" style="flex-wrap:nowrap"><button class="btn" id="katKelola">Kategori</button><button class="btn primary" id="addProd">+ Produk</button></div></div>
-    <div class="inputbar"><input class="field" id="cariStok" placeholder="Cari produk atau scan barcode" autocomplete="off"><button class="icon-btn" id="camStok" title="Scan barcode dari kamera" aria-label="Scan barcode dari kamera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M11 8v8M14 8v8M17 8v8"/></svg></button></div>
+    <div class="inputbar"><input class="field" id="cariStok" placeholder="Cari produk atau scan barcode" autocomplete="off"><button class="btn" id="cariStokHapus" type="button" hidden style="min-height:48px;padding:0 20px;font-size:17px;font-weight:800;background:#FF5A5F;border-color:#E03A3F;color:#fff">Hapus</button><button class="icon-btn" id="camStok" title="Scan barcode dari kamera" aria-label="Scan barcode dari kamera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2M8 8v8M11 8v8M14 8v8M17 8v8"/></svg></button></div>
     <div class="chips" id="stokChips"></div>
     <div class="row" style="flex-wrap:nowrap">
       <label class="small muted" for="stokSort" style="white-space:nowrap">Urutkan</label>
@@ -308,6 +308,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
         <option value="kurang">Paling perlu dibeli</option><option value="supplier">Supplier</option><option value="harga">Harga jual tertinggi</option>
       </select>
       <button class="btn" id="cetakStok" style="white-space:nowrap"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/></svg>Cetak</button>
+      <button class="btn" id="mutasiStok" style="white-space:nowrap">Mutasi</button>
     </div>
     <div id="stokList"></div>
   </section>
@@ -339,7 +340,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <div class="chips" id="aturChips"></div>
     <div id="a-pengaturan" class="view">
     <h2>Pengaturan</h2>
-    <div class="small muted" id="verInfo">Versi aplikasi: 22 Des 2026 jam 09.30 (tambah pesanan, bayar paket di depan, ubah nominal)</div>
+    <div class="small muted" id="verInfo">Versi aplikasi: 25 Des 2026 jam 10.00 (cetak langsung, mutasi stok, statistik Excel)</div>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
     <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
@@ -2156,7 +2157,7 @@ async function kasLaciSekarang() {
 const htmlKasBesar = () => `<div class="form" style="gap:8px"><div class="notice" id="kasInfo" hidden></div>
   <label>Dibayar dari<select class="field" id="kSumber"><option value="laci">Kas laci (shift)</option><option value="sebagian">Sebagian dari kas besar</option><option value="besar">Semua dari kas besar</option></select></label>
   <label id="kBesarBox" hidden>Diambil dari kas besar (Rp)<input class="field num" id="kBesar" type="number" inputmode="numeric" min="0" step="500"></label></div>`;
-function pasangKasBesar(el, jumlahFn, awal) {
+function pasangKasBesar(el, jumlahFn, awal, sumberAwal) {
   const sel = el.querySelector("#kSumber"), bs = el.querySelector("#kBesar"), box = el.querySelector("#kBesarBox"), info = el.querySelector("#kasInfo");
   let laci = null;
   const nilai = () => { const j = jumlahFn() || 0; return sel.value === "besar" ? j : sel.value === "sebagian" ? Math.min(j, Math.max(0, Math.round(Number(bs.value)) || 0)) : 0; };
@@ -2168,10 +2169,13 @@ function pasangKasBesar(el, jumlahFn, awal) {
     info.innerHTML = `Kas di laci sekarang <b>${rp(laci.laci)}</b> (shift ${esc(laci.kasir)}).` + (kurang > 0 && sel.value === "laci" ? ` Belanja ${rp(j)} kurang <b>${rp(kurang)}</b>. <button class="btn" type="button" id="kKurang" style="margin-top:6px;width:100%">Ambil kekurangan dari kas besar</button>` : "");
     const b = info.querySelector("#kKurang"); if (b) b.onclick = () => { sel.value = "sebagian"; bs.value = Math.max(0, Math.round(kurang)); ubah(); };
   };
-  if (awal > 0) { sel.value = "sebagian"; bs.value = awal; box.hidden = false; }
+  if (awal > 0) {
+    const j0 = jumlahFn() || 0, m0 = sumberAwal === "besar" || sumberAwal === "sebagian" ? sumberAwal : (j0 > 0 && awal >= j0 ? "besar" : "sebagian");
+    sel.value = m0; bs.value = m0 === "sebagian" ? awal : ""; box.hidden = m0 !== "sebagian";
+  }
   sel.onchange = () => { if (sel.value === "sebagian" && !bs.value) bs.value = 0; ubah(); }; bs.oninput = ubah;
   if (!awal) kasLaciSekarang().then(r => { laci = r; ubah(); }).catch(() => {});
-  return { besar: nilai, ubah };
+  return { besar: nilai, ubah, sumber: () => sel.value };
 }
 async function dataShift(sh) {
   const trx = Object.values(await Store.get("transaksi", [["tanggal", ">=", sh.tanggal]], 5000)).filter(t => t.waktu >= sh.buka);
@@ -2323,7 +2327,7 @@ function bukaMeja(id) {
         const arr = (MEJA[id].pesanan || []).map(x => ({ ...x })); const it = arr[+b.dataset.kurang]; if (!it) return;
         it.qty -= 1; const baru = arr.filter(x => x.qty > 0);
         await aman(() => Store.update("meja", id, { pesanan: baru }));
-        if (it.pid && PROD[it.pid]) await aman(() => ubahStok(it.pid, 1)).catch(() => {});
+        if (it.pid && PROD[it.pid]) await aman(() => ubahStok(it.pid, 1, "kembali", "kurangi pesanan " + ((MEJA[id] || {}).nama || ""))).catch(() => {});
         draw();
       });
       el.querySelector("#bayar").onclick = () => bayarMeja(id);
@@ -2332,7 +2336,7 @@ function bukaMeja(id) {
       el.querySelector("#batal").onclick = async () => {
         const ok = await konfirmasi(`Batalkan ${mm.nama}? Tidak ada tagihan baru yang dicatat.${belum.length ? " Pesanan yang belum dibayar dikembalikan ke stok." : ""}${sdh ? ` Pesanan yang sudah dibayar (${rp(sdh)}) tetap tercatat di laporan.` : ""}${t.sewaLunas ? ` Paket yang sudah dibayar di depan (${rp(t.sewaLunas)}) tetap tercatat di laporan dan tidak dikembalikan otomatis.` : ""}`, "Ya, batalkan");
         if (!ok) { draw(); return; }
-        for (const it of ps) if (!it.lunas && it.pid && PROD[it.pid]) await ubahStok(it.pid, it.qty).catch(() => {});
+        for (const it of ps) if (!it.lunas && it.pid && PROD[it.pid]) await ubahStok(it.pid, it.qty, "kembali", "batal " + mm.nama).catch(() => {});
         await aman(() => Store.update("meja", id, { status: "kosong", mulai: 0, paketMenit: 0, pesanan: [], sewaLunas: 0, sewaMenit: 0, pelanggan: "", pelangganId: "" }));
         tutup(); toast(`${mm.nama} dibatalkan`);
       };
@@ -2622,22 +2626,32 @@ function escpos(teks, tanpaLogo) {
   if (PRN.potong) b.push(0x1D, 0x56, 0x42, 0x00);
   return new Uint8Array(b);
 }
-async function bleSambung(minta) {
+async function bleSambung(pilihBaru) {
   if (!navigator.bluetooth) throw new Error("Browser ini tidak mendukung Bluetooth langsung. Pakai Chrome di Android, atau pilih RawBT.");
-  if (BLE.chr && BLE.dev && BLE.dev.gatt && BLE.dev.gatt.connected) return BLE.chr;
-  let dev = BLE.dev;
-  if (!dev && PRN.bleNama && navigator.bluetooth.getDevices) { try { dev = (await navigator.bluetooth.getDevices()).find(d => d.name === PRN.bleNama) || null; } catch (e) {} }
-  if (!dev) { if (!minta) throw new Error("Printer belum dipasangkan di HP ini."); dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SVC }); }
-  const srv = await dev.gatt.connect();
+  if (!pilihBaru && BLE.chr && BLE.dev && BLE.dev.gatt && BLE.dev.gatt.connected) return BLE.chr;
+  let dev = pilihBaru ? null : BLE.dev;
+  if (!dev && !pilihBaru && navigator.bluetooth.getDevices && (PRN.bleId || PRN.bleNama)) {
+    try { const L = await navigator.bluetooth.getDevices(); dev = L.find(d => PRN.bleId && d.id === PRN.bleId) || L.find(d => PRN.bleNama && d.name === PRN.bleNama) || null; } catch (e) {}
+  }
+  if (!dev) {
+    if (!pilihBaru && !PRN.bleNama) throw new Error("Printer belum dipasangkan. Buka Lainnya > Pengaturan > Atur printer, lalu Cari dan sambungkan printer.");
+    const opt = { optionalServices: BLE_SVC };
+    if (!pilihBaru && PRN.bleNama) opt.filters = [{ name: PRN.bleNama }]; else opt.acceptAllDevices = true;
+    dev = await navigator.bluetooth.requestDevice(opt);
+  }
+  if (!dev._rps) { dev._rps = true; try { dev.addEventListener("gattserverdisconnected", () => { BLE.chr = null; }); } catch (e) {} }
+  let srv;
+  try { srv = await dev.gatt.connect(); }
+  catch (e) { await new Promise(r => setTimeout(r, 700)); try { srv = await dev.gatt.connect(); } catch (e2) { BLE.dev = null; throw new Error("Printer tidak terjangkau. Pastikan printer menyala dan dekat dengan HP."); } }
   let chr = null;
   for (const sv of await srv.getPrimaryServices()) { for (const c of await sv.getCharacteristics()) { if (c.properties.write || c.properties.writeWithoutResponse) { chr = c; break; } } if (chr) break; }
   if (!chr) { try { dev.gatt.disconnect(); } catch (e) {} throw new Error("Perangkat ini tidak dikenali sebagai printer Bluetooth LE. Coba pakai RawBT."); }
-  BLE.dev = dev; BLE.chr = chr; PRN.bleNama = dev.name || "Printer"; simpanPrn();
+  BLE.dev = dev; BLE.chr = chr; PRN.bleNama = dev.name || "Printer"; PRN.bleId = dev.id || ""; simpanPrn();
   return chr;
 }
 async function bleCetak(teks, minta, tanpaLogo) {
   const kirim = async () => {
-    const c = await bleSambung(minta), data = escpos(teks, tanpaLogo);
+    const c = await bleSambung(false), data = escpos(teks, tanpaLogo);
     for (let i = 0; i < data.length; i += 100) { const p = data.slice(i, i + 100); if (c.properties.writeWithoutResponse) await c.writeValueWithoutResponse(p); else await c.writeValue(p); await new Promise(r => setTimeout(r, 30)); }
   };
   try { await kirim(); } catch (e) { BLE.chr = null; if (e && e.name === "NotFoundError") throw e; await kirim(); }
@@ -2665,7 +2679,7 @@ function simpanGambarTeks(teks, nama) {
 }
 async function cetakTeks(teks, nama, opsi) {
   const m = PRN.mode;
-  if (m === "ble") { try { await bleCetak(teks, true, opsi && opsi.teksSaja); toast("Dikirim ke printer"); } catch (e) { toast(pesanBle(e), 5000); } return; }
+  if (m === "ble") { try { await bleCetak(teks, false, opsi && opsi.teksSaja); toast("Dikirim ke printer"); } catch (e) { toast(pesanBle(e), 5000); } return; }
   if (m === "sistem") { cetakSistem(teks); return; }
   if (m === "gambar") { simpanGambarTeks(teks, nama || "cetak"); return; }
   location.href = (opsi && opsi.teksSaja) ? rawbtTeks(teks) : rawbtUrl(teks); toast("Membuka RawBT. Kalau tidak terbuka, pasang RawBT dulu atau ganti cara cetak.", 4500);
@@ -2687,6 +2701,7 @@ function dialogPrinter(o) {
     <div class="small muted">Pengaturan ini hanya berlaku di HP atau tablet ini. Tiap perangkat boleh memakai printer sendiri.</div>
     <div class="seg" style="grid-template-columns:1fr 1fr" id="pMode">${Object.entries(MODE_PRN).map(([k, l]) => `<button data-pm="${k}" aria-pressed="${PRN.mode === k}">${l}</button>`).join("")}</div>
     <div class="notice">${esc(KET[PRN.mode])}</div>
+    ${PRN.mode === "ble" && navigator.bluetooth && !navigator.bluetooth.getDevices ? `<div class="notice">Browser ini tidak bisa mengingat printer Bluetooth. Setelah aplikasi dibuka ulang, tombol cetak akan meminta memilih printer yang sama satu kali. Pakai RawBT kalau ingin cetak tanpa memilih.</div>` : ""}
     ${PRN.mode === "ble" ? `<div class="totline"><span>Printer</span><b>${esc(PRN.bleNama || "belum dipasangkan")}</b></div>
       <button class="btn" id="pCari">${PRN.bleNama ? "Ganti printer" : "Cari dan sambungkan printer"}</button>
       <label class="toggle" style="border-top:0;padding:2px 0"><input type="checkbox" id="pPotong" ${PRN.potong ? "checked" : ""}><span><b>Potong kertas otomatis</b><span class="small muted" style="display:block">Hanya untuk printer yang punya pemotong.</span></span></label>` : ""}
@@ -2697,7 +2712,7 @@ function dialogPrinter(o) {
       const baru = () => { simpanPrn(); if (o.sesudah) o.sesudah(); };
       el.querySelector("#pMode").onclick = e => { const b = e.target.closest("[data-pm]"); if (b) { PRN.mode = b.dataset.pm; baru(); draw(); } };
       const c = el.querySelector("#pCari");
-      if (c) c.onclick = async () => { c.disabled = true; try { PRN.bleNama = ""; BLE.dev = null; BLE.chr = null; await bleSambung(true); toast("Tersambung: " + PRN.bleNama); } catch (e) { toast(pesanBle(e), 5000); } baru(); draw(); };
+      if (c) c.onclick = async () => { c.disabled = true; try { PRN.bleNama = ""; PRN.bleId = ""; BLE.dev = null; BLE.chr = null; await bleSambung(true); toast("Tersambung: " + PRN.bleNama); } catch (e) { toast(pesanBle(e), 5000); } baru(); draw(); };
       const p = el.querySelector("#pPotong"); if (p) p.onchange = () => { PRN.potong = p.checked; baru(); };
       el.querySelector("#pLogo").onchange = e => { PRN.logo = e.target.checked; baru(); };
       el.querySelector("#pFeed").onchange = e => { PRN.feed = Number(e.target.value) || 0; baru(); };
@@ -2716,7 +2731,7 @@ function bukaCetak(o) {
     <div class="row">${DL ? `<button class="btn" style="flex:1" id="cGambar">Simpan gambar</button>` : ""}<button class="btn" style="flex:1" id="cSalin">Salin teks</button></div>
     ${o.tambah || ""}
     ${PRN.mode === "rawbt" ? `<button class="btn ghost block" id="cTeks">RawBT: kirim teks saja (tanpa logo)</button>` : ""}
-    <button class="btn ghost block" id="cAtur">Atur printer di HP ini</button>
+    <div class="small muted" style="text-align:center">Printer: ${esc(infoPrinter())}. Diatur di Lainnya › Pengaturan.</div>
     <button class="btn ghost block" data-close>Tutup</button>`, el => {
       el.querySelector("#cPre").textContent = o.teks;
       el.querySelector("#cCetak").onclick = () => cetakTeks(o.teks, o.nama);
@@ -2724,7 +2739,6 @@ function bukaCetak(o) {
       el.querySelector("#cSalin").onclick = () => navigator.clipboard.writeText(o.teks).then(() => toast("Teks tersalin. Tempel di aplikasi printer."), () => {
         const r = document.createRange(); r.selectNodeContents(el.querySelector("#cPre")); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); toast("Teks sudah dipilih. Tekan Salin."); });
       const ct = el.querySelector("#cTeks"); if (ct) ct.onclick = () => cetakTeks(o.teks, o.nama, { teksSaja: true });
-      el.querySelector("#cAtur").onclick = () => dialogPrinter({ kembali: () => bukaCetak(o) });
       if (o.bind) o.bind(el);
     });
 }
@@ -2894,7 +2908,19 @@ function bukaCart() {
 }
 function itemsDariCart() { return Object.entries(cart).filter(([pid]) => PROD[pid]).map(([pid, qty]) => ({ pid, nama: PROD[pid].nama, kategori: PROD[pid].kategori, harga: hargaUntuk(pid), hargaBeli: Number(PROD[pid].hargaBeli) || 0, qty })); }
 const itemTrx = x => ({ nama: x.nama, kategori: x.kategori, harga: x.harga, hargaBeli: Number(x.hargaBeli) || 0, qty: x.qty });
-async function ubahStok(pid, delta) { const p = PROD[pid]; if (!p) return; if (Store.inc) await Store.inc("produk", pid, "stok", delta); else await Store.update("produk", pid, { stok: (Number(p.stok) || 0) + delta }); }
+async function ubahStok(pid, delta, jenis, ket) {
+  const p = PROD[pid]; if (!p || !delta) return;
+  const awal = Number(p.stok) || 0;
+  if (Store.inc) await Store.inc("produk", pid, "stok", delta); else await Store.update("produk", pid, { stok: awal + delta });
+  catatMutasi(pid, p.nama, awal, delta, jenis, ket);
+}
+/* Catatan tiap perubahan stok: tgl/jam, stok awal, +/-, stok akhir, penyebab, dan siapa yang mencatat */
+function catatMutasi(pid, nama, awal, delta, jenis, ket, akhir) {
+  try {
+    const d = { pid, nama, waktu: Date.now(), tanggal: dayKey(), awal, delta, akhir: akhir !== undefined ? akhir : awal + delta, jenis: jenis || "lain", ket: String(ket || "").slice(0, 80), oleh: MYID, kasir: namaSaya() || "" };
+    Promise.resolve(Store.set("mutasi", Store.newId("s"), d)).catch(() => {});
+  } catch (e) {}
+}
 async function simpanKeMeja() {
   const id = target; let m = MEJA[id];
   if (m && isNgk(m) && m.status !== "main") { await aman(() => Store.update("meja", id, { status: "main", mulai: Date.now(), paketMenit: 0, pesanan: [], sewaLunas: 0, sewaMenit: 0, pelanggan: "", pelangganId: "" })); m = { ...m, status: "main", pesanan: [] }; }
@@ -2903,7 +2929,7 @@ async function simpanKeMeja() {
   for (const it of itemsDariCart()) { const ada = arr.find(x => x.pid === it.pid && x.harga === it.harga && !x.lunas); if (ada) ada.qty += it.qty; else arr.push(it); }
   const items = itemsDariCart();
   await aman(() => Store.update("meja", id, { pesanan: arr }));
-  for (const it of items) await ubahStok(it.pid, -it.qty).catch(() => {});
+  for (const it of items) await ubahStok(it.pid, -it.qty, "jual", "pesanan " + (m.nama || "")).catch(() => {});
   cart = {}; tutup(); renderKasir(); toast(`Pesanan masuk ke ${m.nama}`);
 }
 function bayarLangsung() {
@@ -2914,7 +2940,7 @@ function bayarLangsung() {
       items: items.map(itemTrx), totalItem: total, total, diterima, metode, oleh: MYID, kasir: namaSaya(), kasirId: (SESI && SESI.id) || MYID, pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" };
     potongDiskon(trx, pl);
     await aman(() => Store.set("transaksi", Store.newId("t"), trx));
-    for (const it of items) await ubahStok(it.pid, -it.qty).catch(() => {});
+    for (const it of items) await ubahStok(it.pid, -it.qty, "jual", "kasir langsung").catch(() => {});
     catatKunjungan(pel, trx.total);
     cart = {}; cartPel = ""; tutup(); renderKasir();
     selesaiBayar(trx, metode === "tunai" ? `Lunas ${rp(trx.total)} · kembali ${rp(diterima - trx.total)}` : `Lunas ${rp(trx.total)} via ${METODE[metode]}`, pl && pl.cetak);
@@ -2943,7 +2969,7 @@ function catatOnline() {
             items: items.map(itemTrx), totalItem: total, total, komisi, diterima: total - komisi, metode: "online", noPesanan: el.querySelector("#oNo").value.trim(),
             oleh: MYID, kasir: namaSaya(), kasirId: (SESI && SESI.id) || MYID, pelanggan: pel ? pel.nama : "", pelangganId: pel ? pel.id : "" };
           await aman(() => Store.set("transaksi", Store.newId("t"), trx));
-          for (const it of items) await ubahStok(it.pid, -it.qty).catch(() => {});
+          for (const it of items) await ubahStok(it.pid, -it.qty, "jual", "pesanan online").catch(() => {});
           catatKunjungan(pel, total);
           cart = {}; cartPel = ""; tutup(); renderKasir();
           selesaiBayar(trx, `Pesanan ${o.nama} tercatat · bersih ${rp(total - komisi)}`);
@@ -3266,6 +3292,7 @@ function renderStok() {
   if (stokFilter !== "semua" && stokFilter !== "menipis" && !(stokFilter in KAT)) stokFilter = "semua";
   const kats = ["semua", ...Object.keys(KAT), "menipis"];
   $("#stokChips").innerHTML = kats.map(k => `<button class="chip" data-sk="${k}" aria-pressed="${stokFilter===k}">${k==="semua"?"Semua":k==="menipis"?"Menipis":KAT[k]}</button>`).join("");
+  $("#cariStokHapus").hidden = !$("#cariStok").value;
   const q = norm($("#cariStok").value), raw = $("#cariStok").value.trim();
   const items = urutStok(prodList().filter(([, p]) => {
     const s = Number(p.stok) || 0;
@@ -3287,6 +3314,56 @@ function renderStok() {
       <div class="stepper"><button data-st="${esc(id)}" data-d="-1" aria-label="Kurangi stok">−</button><button class="stokval ${cls}" data-restock="${esc(id)}" style="border:0;background:none;min-width:40px;padding:6px 0;text-decoration:underline dotted" title="Tambah stok banyak sekaligus">${s}</button><button data-st="${esc(id)}" data-d="1" aria-label="Tambah stok">+</button></div></div>`;
   }).join("")}</div>`;
 }
+/* ---------- Mutasi stok ---------- */
+const JENIS_MUT = { jual: "Terjual", kembali: "Dikembalikan", tambah: "Tambah stok", manual: "Ubah manual (+/−)", koreksi: "Koreksi stok (form produk)", edit: "Ubah transaksi", awal: "Stok awal produk baru", lain: "Lainnya" };
+const tglJamMut = ms => { const d = new Date(ms); return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const MUT = { per: "30", a: "", b: "", pid: "" };
+function mutasiStok() {
+  if (!(izin("izinProduk") || isPemilik())) { toast("Mutasi stok hanya untuk pemilik atau karyawan yang boleh kelola produk."); return; }
+  const rentang = () => { const h = dayKey(); return MUT.per === "hari" ? [h, h] : MUT.per === "7" ? [geser(h, -6), h] : MUT.per === "30" ? [geser(h, -29), h] : MUT.per === "bulan" ? [h.slice(0, 8) + "01", h] : [MUT.a || h, MUT.b || h]; };
+  let rows = [], muat = false;
+  const saring = () => rows.filter(r => !MUT.pid || r.pid === MUT.pid);
+  const ambil = async () => {
+    muat = true; draw();
+    const [a, b] = rentang();
+    try { rows = Object.values(await Store.get("mutasi", [["tanggal", ">=", a], ["tanggal", "<=", b]], 5000)).sort((x, y) => x.waktu - y.waktu); } catch (e) { rows = []; toast("Gagal memuat mutasi stok."); }
+    muat = false; draw();
+  };
+  const draw = () => {
+    const [a, b] = rentang(), rs = saring(), masuk = rs.reduce((q, r) => q + (r.delta > 0 ? r.delta : 0), 0), keluar = rs.reduce((q, r) => q + (r.delta < 0 ? -r.delta : 0), 0);
+    sheet(`<h2>Mutasi stok</h2>
+      <div class="chips" id="mPer">${[["hari", "Hari ini"], ["7", "7 hari"], ["30", "30 hari"], ["bulan", "Bulan ini"], ["custom", "Pilih tanggal"]].map(([k, l]) => `<button class="chip" data-mp="${k}" aria-pressed="${MUT.per === k}">${l}</button>`).join("")}</div>
+      ${MUT.per === "custom" ? `<div class="row" style="flex-wrap:nowrap"><input type="date" class="field" id="mA" value="${esc(a)}" style="font-size:14px"><span class="muted">s/d</span><input type="date" class="field" id="mB" value="${esc(b)}" style="font-size:14px"></div>` : ""}
+      <select class="field" id="mProd"><option value="">Semua produk</option>${prodList().map(([id, p]) => `<option value="${esc(id)}" ${MUT.pid === id ? "selected" : ""}>${esc(p.nama)}</option>`).join("")}</select>
+      ${muat ? `<div class="empty">Memuat…</div>` : rs.length ? `<div class="small muted">${rs.length} pergerakan · masuk +${masuk} · keluar −${keluar}. Menampilkan 60 terbaru. Rincian lengkap ada di file Excel.</div>
+        <div class="list">${rs.slice(-60).reverse().map(r => `<div class="li"><div class="grow"><div class="t1">${esc(r.nama)}</div><div class="t2">${esc(tglJamMut(r.waktu))} · ${esc(JENIS_MUT[r.jenis] || r.jenis)}${r.ket ? " · " + esc(r.ket) : ""}${r.kasir ? " · " + esc(r.kasir) : ""}</div></div>
+          <div class="num" style="text-align:right"><b style="color:${r.delta < 0 ? "var(--bad)" : "var(--ok)"}">${r.delta > 0 ? "+" : ""}${r.delta}</b><div class="small muted">${r.awal} → ${r.akhir}</div></div></div>`).join("")}</div>`
+        : `<div class="empty">Belum ada catatan mutasi di periode ini. Pencatatan mulai sejak versi aplikasi ini dipasang.</div>`}
+      ${DL ? `<button class="btn primary block" id="mExcel" ${rs.length ? "" : "disabled"}>Download Excel</button>` : ""}
+      <button class="btn ghost block" data-close>Tutup</button>`, el => {
+        el.querySelector("#mPer").onclick = e => { const x = e.target.closest("[data-mp]"); if (x) { MUT.per = x.dataset.mp; if (MUT.per === "custom") { const r0 = rentang(); MUT.a = r0[0]; MUT.b = r0[1]; } ambil(); } };
+        const ma = el.querySelector("#mA"), mb = el.querySelector("#mB");
+        if (ma) ma.onchange = mb.onchange = () => { MUT.a = ma.value; MUT.b = mb.value; if (MUT.a && MUT.b && MUT.a <= MUT.b) ambil(); };
+        el.querySelector("#mProd").onchange = e => { MUT.pid = e.target.value; draw(); };
+        const xb = el.querySelector("#mExcel"); if (xb) xb.onclick = () => unduhMutasi(saring(), a, b);
+      });
+  };
+  ambil();
+}
+function unduhMutasi(rs, a, b) {
+  if (!DL) { toast("Download tidak tersedia di tampilan ini. Buka lewat Chrome."); return; }
+  const H = v => ({ v, s: 1 });
+  const rows = rs.map(r => [tglJamMut(r.waktu), r.nama, r.awal, r.delta, r.akhir, JENIS_MUT[r.jenis] || r.jenis, r.ket || "", r.kasir || ""]);
+  const per = new Map();
+  for (const r of rs) { const o = per.get(r.pid) || { nama: r.nama, awal: r.awal, masuk: 0, keluar: 0, akhir: r.akhir, n: 0 }; o.n++; if (r.delta > 0) o.masuk += r.delta; else o.keluar += -r.delta; o.akhir = r.akhir; per.set(r.pid, o); }
+  const ring = [...per.entries()].sort((x, y) => x[1].nama.localeCompare(y[1].nama)).map(([pid, o]) => { const skr = PROD[pid] ? Number(PROD[pid].stok) || 0 : ""; return [o.nama, o.awal, o.masuk, -o.keluar, o.akhir, skr, skr === "" ? "" : skr - o.akhir, o.n]; });
+  const blob = buatXlsx([
+    { nama: "Mutasi stok", lebar: [18, 28, 11, 9, 11, 24, 34, 16], beku: 1, baris: [["Tgl/Jam", "Produk", "Stok awal", "+/−", "Stok akhir", "Penyebab", "Keterangan", "Dicatat oleh"].map(H), ...rows] },
+    { nama: "Per produk", lebar: [28, 16, 10, 10, 16, 14, 22, 14], beku: 1, baris: [["Produk", "Stok awal periode", "Masuk (+)", "Keluar (−)", "Stok akhir (catatan)", "Stok sekarang", "Selisih dgn catatan", "Jumlah gerakan"].map(H), ...ring] },
+  ]);
+  DL.save({ filename: `Mutasi stok ${a} sampai ${b}.xlsx`, data: blob }).then(() => toast("File Excel tersimpan")).catch(err => { if (err && err.code === "host_unavailable") toast("Aplikasi ini tidak bisa menyimpan file. Buka lewat browser Chrome.", 4500); else if (!err || err.code !== "declined") toast("Gagal menyimpan file."); });
+}
+$("#mutasiStok").onclick = mutasiStok;
 function kelolaKategori() {
   if (!izin("izinProduk")) return;
   const hitung = id => Object.values(PROD).filter(p => p.kategori === id).length;
@@ -3400,13 +3477,12 @@ function bukaKulakan() {
         ${DL ? `<button class="btn ghost" style="flex:1" id="kExcel">Download Excel</button>` : ""}
         <a class="btn ghost" style="flex:1;text-decoration:none;color:var(--fg)" id="kWa" target="_blank" rel="noopener">Kirim WhatsApp</a>
       </div>
-      <button class="btn ghost block" id="kAtur">Atur printer di HP ini</button>
+      <div class="small muted" style="text-align:center">Printer: ${esc(infoPrinter())}. Diatur di Lainnya › Pengaturan.</div>
       <button class="btn ghost block" data-close>Tutup</button>`, el => {
         const tx = teks();
         el.querySelector("#kPre").textContent = tx;
         el.querySelector("#kWa").href = "https://wa.me/?text=" + encodeURIComponent(tx);
         el.querySelector("#kCetak").onclick = () => cetakTeks(tx, `${mode === "kulakan" ? "Kulakan" : "Stok"} ${dayKey()}`);
-        el.querySelector("#kAtur").onclick = () => dialogPrinter({ kembali: draw });
         el.querySelector("#kMode").onclick = e => { const b = e.target.closest("[data-km]"); if (b) { mode = b.dataset.km; draw(); } };
         el.querySelectorAll("[data-kq]").forEach(b => b.onclick = () => { const id = b.dataset.kq; qty[id] = Math.max(0, qty[id] + +b.dataset.d); draw(); });
         el.querySelector("#kSalin").onclick = () => navigator.clipboard.writeText(tx).then(() => toast("Teks tersalin. Tempel di WhatsApp atau aplikasi printer."), () => {
@@ -3430,6 +3506,7 @@ function bukaKulakan() {
 }
 $("#stokChips").onclick = e => { const b = e.target.closest("[data-sk]"); if (b) { stokFilter = b.dataset.sk; renderStok(); } };
 $("#cariStok").oninput = renderStok;
+$("#cariStokHapus").onclick = () => { $("#cariStok").value = ""; renderStok(); $("#cariStok").focus(); };
 $("#camStok").onclick = async () => {
   const ok = await scanKamera(k => {
     const pid = cariBarcode(k);
@@ -3443,7 +3520,7 @@ $("#cariStok").onkeydown = e => { if (e.key === "Enter") { const pid = cariBarco
 $("#stokList").onclick = async e => {
   const ed = e.target.closest("[data-edit]"); if (ed) { if (izin("izinProduk")) formProduk(ed.dataset.edit); else toast("Ubah produk hanya bisa oleh pemilik."); return; }
   const rs = e.target.closest("[data-restock]"); if (rs) { formRestock(rs.dataset.restock); return; }
-  const st = e.target.closest("[data-st]"); if (st) { await aman(() => ubahStok(st.dataset.st, +st.dataset.d)).catch(() => {}); }
+  const st = e.target.closest("[data-st]"); if (st) { await aman(() => ubahStok(st.dataset.st, +st.dataset.d, "manual", "tombol + / − di Stok")).catch(() => {}); }
 };
 function formRestock(pid) {
   const p = PROD[pid]; if (!p) return;
@@ -3465,13 +3542,14 @@ function formRestock(pid) {
       const hit = () => { const q = Number(el.querySelector("#rQty").value) || 0, b = Number(el.querySelector("#rBeli").value) || 0; el.querySelector("#rTotal").textContent = q && b ? `Total belanja ${rp(q * b)}` : ""; };
       const kbs = bolehKas ? pasangKasBesar(el, () => (Number(el.querySelector("#rQty").value) || 0) * (Number(el.querySelector("#rBeli").value) || 0), 0) : null;
       el.querySelector("#rQty").oninput = () => { hit(); if (kbs) kbs.ubah(); }; el.querySelector("#rBeli").oninput = () => { hit(); if (kbs) kbs.ubah(); };
-      el.querySelector("#rSimpan").onclick = async () => {
+      el.querySelector("#rSimpan").onclick = async ev => {
         const q = Math.round(Number(el.querySelector("#rQty").value) || 0), b = Number(el.querySelector("#rBeli").value) || 0;
         if (q <= 0) { toast("Isi jumlah stok yang masuk."); return; }
-        await aman(() => ubahStok(pid, q));
+        if (ev.target.disabled) return; ev.target.disabled = true;
+        await aman(() => ubahStok(pid, q, "tambah", "tambah stok" + ((SUP[el.querySelector("#rSup").value] || {}).nama ? " · " + SUP[el.querySelector("#rSup").value].nama : "")));
         if (b && b !== Number(p.hargaBeli || 0) && izin("izinProduk")) await aman(() => Store.update("produk", pid, { hargaBeli: b })).catch(() => {});
         const kas = el.querySelector("#rKas");
-        if (kas && kas.checked && b) await aman(() => Store.set("keluar", Store.newId("k"), { tanggal: dayKey(), kategori: "stok", ket: `${q} ${p.nama}`, jumlah: q * b, waktu: Date.now(), oleh: MYID, kasir: namaSaya(), supplierId: el.querySelector("#rSup").value, supplier: (SUP[el.querySelector("#rSup").value] || {}).nama || "", kasBesar: kbs ? kbs.besar() : 0 })).catch(() => {});
+        if (kas && kas.checked && b) await aman(() => Store.set("keluar", Store.newId("k"), { tanggal: dayKey(), kategori: "stok", ket: `${q} ${p.nama}`, jumlah: q * b, waktu: Date.now(), oleh: MYID, kasir: namaSaya(), supplierId: el.querySelector("#rSup").value, supplier: (SUP[el.querySelector("#rSup").value] || {}).nama || "", kasBesar: kbs ? kbs.besar() : 0, sumberDana: kbs ? kbs.sumber() : "laci" })).catch(() => {});
         tutup(); toast(`Stok ${p.nama} +${q}`);
       };
     });
@@ -3573,7 +3651,16 @@ function formProduk(id, barcodeAwal = "") {
         if (foto) data.foto = foto;
         if (!data.nama) { toast("Nama produk wajib diisi."); return; }
         if (data.barcode) { const lain = cariBarcode(data.barcode); if (lain && lain !== id) { toast(`Barcode sudah dipakai ${PROD[lain].nama}.`); return; } }
-        await aman(() => Store.set("produk", id || Store.newId("p"), data));
+        if (id) {
+          const live = PROD[id] ? Number(PROD[id].stok) || 0 : 0, dibuka = Number(p.stok) || 0, baru = data.stok;
+          if (baru === dibuka) delete data.stok;
+          data.foto = foto || "";
+          await aman(() => Store.update("produk", id, data));
+          if (baru !== dibuka) catatMutasi(id, data.nama, live, baru - live, "koreksi", "stok diubah di form produk", baru);
+        } else {
+          const nid = Store.newId("p"); await aman(() => Store.set("produk", nid, data));
+          if (data.stok) catatMutasi(nid, data.nama, 0, data.stok, "awal", "produk baru");
+        }
         tutup(); toast("Produk tersimpan");
       };
       const h = el.querySelector("#fHapus");
@@ -3730,7 +3817,7 @@ function formTrxSusulan() {
         ev.target.disabled = true;
         try {
           await aman(() => Store.set("transaksi", Store.newId("t"), trx));
-          if (el.querySelector("#sStok").checked) for (const b of baris) await ubahStok(b.pid, -b.qty).catch(() => {});
+          if (el.querySelector("#sStok").checked) for (const b of baris) await ubahStok(b.pid, -b.qty, "jual", "transaksi susulan").catch(() => {});
           if (tgl !== dayKey()) await hitungRekap(tgl);
           tutup(); toast(`Transaksi ${rp(total)} tercatat pada ${tgl.split("-").reverse().join("/")} ${jm}`, 3500); muatLaporan();
         } catch (e) { ev.target.disabled = false; }
@@ -3754,9 +3841,9 @@ function htmlPerm() {
     <div class="list">${l.map(([id, p]) => `<button class="li tap" data-perm="${esc(id)}"><span class="mono small muted">${esc(String(p.tanggal || "").slice(8))}/${esc(String(p.tanggal || "").slice(5, 7))} ${jam(p.waktuTrx || 0)}</span><span class="grow"><span class="t1" style="display:block">${esc(p.sumber)} · ${rp(p.total)}</span><span class="t2">${esc(p.nama)}: ${esc(p.alasan)}</span></span></button>`).join("")}</div>`;
 }
 /* kembalikan stok memakai nama barang yang sama persis (rincian transaksi tidak menyimpan ID produk) */
-async function kembalikanStok(items) {
+async function kembalikanStok(items, ket) {
   let n = 0;
-  for (const it of items || []) { const e = Object.entries(PROD).find(([, x]) => x.nama === it.nama); if (e) { await ubahStok(e[0], Number(it.qty) || 0).catch(() => {}); n++; } }
+  for (const it of items || []) { const e = Object.entries(PROD).find(([, x]) => x.nama === it.nama); if (e) { await ubahStok(e[0], Number(it.qty) || 0, "kembali", ket || "hapus transaksi").catch(() => {}); n++; } }
   return n;
 }
 function formMintaHapus(id, t) {
@@ -3883,7 +3970,7 @@ function formUbahTrx(id, t) {
         const st = q("#uStok");
         if (st && st.checked) for (let i = 0; i < r.its.length; i++) {
           const d = num(items0[i].qty) - r.its[i].qty; if (!d) continue;
-          const e = Object.entries(PROD).find(([, x]) => x.nama === items0[i].nama); if (e) await ubahStok(e[0], d).catch(() => {});
+          const e = Object.entries(PROD).find(([, x]) => x.nama === items0[i].nama); if (e) await ubahStok(e[0], d, "edit", "ubah transaksi").catch(() => {});
         }
         for (const d of new Set([t.tanggal, tgl])) if (d < hariIni) await hitungRekap(d).catch(() => {});
         tutup(); toast("Transaksi diubah"); muatLaporan();
@@ -4430,13 +4517,13 @@ function formKeluar(id) {
     </div>`, el => {
       const hint = () => { el.querySelector("#kHint").textContent = el.querySelector("#kKat").value === "stok" ? "Untuk barang yang dijual lagi (mi instan, minuman botol). Lebih mudah lewat tab Stok: ketuk angka stok lalu Tambah stok." : el.querySelector("#kKat").value === "tabungan" ? "Tabungan tidak mengurangi laba. Dicatat sebagai uang yang disisihkan dari kas." : el.querySelector("#kKat").value === "bahan" ? "Untuk bahan yang tidak dijual satuan (gula, teh, gas). Barang yang dijual langsung masukkan ke Stok." : ""; };
       el.querySelector("#kKat").onchange = hint; hint();
-      const kb = bolehUbah ? pasangKasBesar(el, () => Number(el.querySelector("#kJml").value) || 0, lama ? Number(lama.kasBesar) || 0 : 0) : null;
+      const kb = bolehUbah ? pasangKasBesar(el, () => Number(el.querySelector("#kJml").value) || 0, lama ? Number(lama.kasBesar) || 0 : 0, lama ? lama.sumberDana : "") : null;
       if (kb) el.querySelector("#kJml").addEventListener("input", kb.ubah);
       if (lama && (lama.kasir || lama.oleh)) (lama.kasir ? Promise.resolve(lama.kasir) : namaKasir(lama.oleh)).then(n => { if (n) el.querySelector("#kOleh").textContent = "Dicatat oleh " + n + (lama.supplier ? " · Supplier: " + lama.supplier : ""); });
       const sv = el.querySelector("#kSimpan");
       if (sv) sv.onclick = async () => {
         const data = { tanggal: el.querySelector("#kTgl").value || dayKey(), kategori: el.querySelector("#kKat").value, ket: el.querySelector("#kKet").value.trim(),
-          jumlah: Number(el.querySelector("#kJml").value) || 0, waktu: lama ? lama.waktu : Date.now(), oleh: lama ? (lama.oleh || "") : MYID, kasir: lama ? (lama.kasir || "") : namaSaya(), supplierId: (lama && lama.supplierId) || "", supplier: (lama && lama.supplier) || "", kasBesar: kb ? kb.besar() : 0 };
+          jumlah: Number(el.querySelector("#kJml").value) || 0, waktu: lama ? lama.waktu : Date.now(), oleh: lama ? (lama.oleh || "") : MYID, kasir: lama ? (lama.kasir || "") : namaSaya(), supplierId: (lama && lama.supplierId) || "", supplier: (lama && lama.supplier) || "", kasBesar: kb ? kb.besar() : 0, sumberDana: kb ? kb.sumber() : "laci" };
         if (data.jumlah <= 0) { toast("Isi jumlah pengeluaran."); return; }
         await aman(() => Store.set("keluar", id || Store.newId("k"), data));
         tutup(); toast("Pengeluaran tercatat");
@@ -4909,6 +4996,10 @@ $("#arsipBtn").onclick = async e => {
       for (const id of ids) { await Store.del("transaksi", id); n++; }
       toast(`Merapikan… ${n} rincian`, 1500);
     }
+    for (let putaran = 0; putaran < 40; putaran++) {
+      const mm = await Store.get("mutasi", [["tanggal", "<", batas]], 300), ids2 = Object.keys(mm); if (!ids2.length) break;
+      for (const id of ids2) { await Store.del("mutasi", id); n++; }
+    }
     toast(n ? `${n} rincian lama dihapus. Ringkasan tetap tersimpan.` : "Tidak ada rincian lebih dari 6 bulan.", 3500);
   } catch (err) { toast("Gagal merapikan data. Coba lagi nanti."); }
   e.target.disabled = false;
@@ -4966,7 +5057,8 @@ async function muatStatistik() {
   const b = dayKey(), a = geser(b, -(ST.hari - 1)), key = a + "|" + b + "|" + Store.mode;
   ST.key = key; ST.loading = true; ST.trx = null; renderStatistik();
   try { const m = await ambilTrxRentang(a, b); if (ST.key !== key) return; ST.trx = Object.values(m); ST.a = a; ST.b = b;
-    ST.kel = []; try { ST.kel = Object.values(await Store.get("keluar", [["tanggal", ">=", a], ["tanggal", "<=", b]], 5000)); } catch (e) {} }
+    ST.kel = []; try { ST.kel = Object.values(await Store.get("keluar", [["tanggal", ">=", a], ["tanggal", "<=", b]], 5000)); } catch (e) {}
+    ST.mut = []; try { ST.mut = Object.values(await Store.get("mutasi", [["tanggal", ">=", a], ["tanggal", "<=", b]], 5000)); } catch (e) {} }
   catch (e) { toast("Gagal memuat statistik. Coba lagi."); ST.trx = []; }
   ST.loading = false; renderStatistik();
 }
@@ -4979,6 +5071,47 @@ function stBars(vals, labels, tipFn, tickEvery) {
       return `<rect class="b" x="${x.toFixed(2)}" y="${H - h}" width="${bw.toFixed(2)}" height="${h}" rx="${Math.min(3, bw / 2).toFixed(1)}"/><rect class="hit" data-tip="${esc(tipFn(i))}" x="${(x - g / 2).toFixed(2)}" y="0" width="${(bw + g).toFixed(2)}" height="${H}"/>`; }).join("")}
     ${labels.map((l, i) => l && i % (tickEvery || 1) === 0 ? `<text x="${(i * (bw + g) + bw / 2).toFixed(1)}" y="${H + 12}" text-anchor="middle">${esc(l)}</text>` : "").join("")}
   </svg><div class="sttip muted" data-tipbox>Sentuh batang untuk melihat angkanya.</div>`;
+}
+/* Barang yang masih ada stoknya tetapi tidak laku / lambat laku: tidak perlu kulakan lagi */
+function rekomStok(trx, mut, hari) {
+  const jual = {}, akhir = {}, gerak = {};
+  for (const t of trx) for (const i of t.items || []) { jual[i.nama] = (jual[i.nama] || 0) + (Number(i.qty) || 0); akhir[i.nama] = Math.max(akhir[i.nama] || 0, t.waktu || 0); }
+  for (const m of mut || []) gerak[m.nama] = (gerak[m.nama] || 0) + 1;
+  const out = [];
+  for (const p of Object.values(PROD)) {
+    const stok = Number(p.stok) || 0; if (stok <= 0 || p.contoh) continue;
+    const q = jual[p.nama] || 0, rate = q / Math.max(1, hari), cukup = rate > 0 ? stok / rate : Infinity;
+    const tipe = q === 0 ? "mati" : cukup > 60 ? "lambat" : ""; if (!tipe) continue;
+    out.push({ nama: p.nama, kat: p.kategori, stok, q, cukup, modal: stok * (Number(p.hargaBeli) || 0), tipe, terakhir: akhir[p.nama] || 0, gerak: gerak[p.nama] || 0 });
+  }
+  return out.sort((x, y) => (x.tipe === y.tipe ? 0 : x.tipe === "mati" ? -1 : 1) || y.modal - x.modal || y.stok - x.stok);
+}
+function unduhStatistik() {
+  const E = ST.ex; if (!E) return;
+  if (!DL) { toast("Download tidak tersedia di tampilan ini. Buka lewat Chrome."); return; }
+  const U = v => ({ v: Math.round(Number(v) || 0), s: 2 }), H = v => ({ v, s: 1 }), ag = E.ag;
+  const tgl = k => `${+k.slice(8)} ${BULAN[+k.slice(5, 7) - 1]} ${k.slice(0, 4)}`;
+  const ring = [[{ v: CFG.nama || "Rental PS", s: 4 }], ["Statistik", `${tgl(ST.a)} sampai ${tgl(ST.b)} (${ST.hari} hari)`], ["Dibuat", new Date().toLocaleString("id-ID")], [],
+    [H("Ringkasan"), H("")], ["Pemasukan", U(ag.total)], ["Laba kotor", U(ag.total - ag.modal - ag.komisi)], ["Jumlah transaksi", ag.trx], ["Rata-rata per transaksi", U(ag.total / Math.max(1, ag.trx))],
+    ["Rata-rata per hari buka", U(ag.total / Math.max(1, E.aktif))], ["Total jam main", Math.round(ag.menit / 6) / 10], [],
+    [H("Cara bayar"), H("")], ["Tunai", U(ag.tunai)], ["QRIS", U(ag.qris)], ["Transfer", U(ag.transfer)], ["Online", U(ag.online)], [],
+    [H("Sumber pemasukan"), H("")], ["Sewa PS", U(ag.sewa)], ...katBaris(ag).map(([l, v]) => [l, U(v)])];
+  const perHari = E.hari.map(d => [tgl(d), E.perHari[d] ? U(E.perHari[d]) : 0]);
+  const perJam = E.jamN.map((n, h) => [`${pad2(h)}.00`, n, U(E.jamR[h])]);
+  const produk = Object.entries(E.it).sort((x, y) => y[1].q - x[1].q).map(([n, r]) => { const p = Object.values(PROD).find(x => x.nama === n); return [n, p ? katNama(p.kategori) : "", r.q, U(r.j), U(r.m), U(r.j - r.m), p ? Number(p.stok) || 0 : ""]; });
+  const rek = E.rekom.map(r => [r.tipe === "mati" ? "Tidak terjual" : "Lambat laku", r.nama, katNama(r.kat), r.stok, r.q, r.cukup === Infinity ? "tidak terbatas" : Math.round(r.cukup), U(r.modal), r.terakhir ? tglJamMut(r.terakhir) : "tidak ada di periode ini", r.gerak]);
+  const pel = Object.entries(E.pl).sort((x, y) => y[1].n - x[1].n || y[1].j - x[1].j).map(([n, r]) => [n, r.n, U(r.j), U(r.j / r.n)]);
+  const ksr = Object.entries(E.ksr).sort((x, y) => y[1].j - x[1].j).map(([n, r]) => [n, r.n, U(r.j)]);
+  const blob = buatXlsx([
+    { nama: "Ringkasan", lebar: [32, 30], baris: ring },
+    { nama: "Per hari", lebar: [18, 16], beku: 1, baris: [["Tanggal", "Pemasukan"].map(H), ...perHari] },
+    { nama: "Per jam", lebar: [10, 12, 16], beku: 1, baris: [["Jam", "Transaksi", "Pemasukan"].map(H), ...perJam] },
+    { nama: "Produk", lebar: [28, 14, 10, 14, 14, 14, 10], beku: 1, baris: [["Produk", "Kategori", "Terjual", "Penjualan", "Modal", "Laba kotor", "Stok sekarang"].map(H), ...produk] },
+    { nama: "Tunda kulakan", lebar: [14, 28, 14, 8, 14, 16, 14, 24, 14], beku: 1, baris: [["Status", "Produk", "Kategori", "Stok", "Terjual di periode", "Stok cukup (hari)", "Modal tertahan", "Terakhir terjual", "Gerakan stok"].map(H), ...rek] },
+    { nama: "Pelanggan", lebar: [26, 12, 16, 16], beku: 1, baris: [["Pelanggan", "Kunjungan", "Total belanja", "Rata-rata"].map(H), ...pel] },
+    { nama: "Per kasir", lebar: [22, 12, 16], beku: 1, baris: [["Kasir (menurut shift)", "Transaksi", "Total"].map(H), ...ksr] },
+  ]);
+  DL.save({ filename: `Statistik ${ST.a} sampai ${ST.b}.xlsx`, data: blob }).then(() => toast("File Excel tersimpan")).catch(err => { if (err && err.code === "host_unavailable") toast("Aplikasi ini tidak bisa menyimpan file. Buka lewat browser Chrome.", 4500); else if (!err || err.code !== "declined") toast("Gagal menyimpan file."); });
 }
 function stHB(rows, fmt) { const mx = Math.max(1, ...rows.map(r => r[1])); return rows.map(([n, v, ex]) => `<div class="hb"><div class="nm"><span>${esc(n)}</span><b class="num">${fmt(v)}</b></div><div class="tr" style="width:${Math.max(2, Math.round(v / mx * 100))}%"></div>${ex ? `<div class="small muted">${esc(ex)}</div>` : ""}</div>`).join(""); }
 function renderStatistik() {
@@ -5026,6 +5159,15 @@ function renderStatistik() {
   const spRows = Object.entries(sp).sort((a, b) => b[1].j - a[1].j).slice(0, 8).map(([n, r]) => [n, r.j, r.n + "× belanja"]);
   const spSering = Object.entries(sp).sort((a, b) => b[1].n - a[1].n || b[1].j - a[1].j).slice(0, 5).map(([n, r]) => [n, r.n, rp(r.j)]);
   const lamaMain = ag.menit && trx.filter(t => t.menit).length ? ag.menit / trx.filter(t => t.menit).length : 0;
+  const rekom = rekomStok(trx, ST.mut, ST.hari), mati = rekom.filter(x => x.tipe === "mati"), lam = rekom.filter(x => x.tipe === "lambat");
+  ST.ex = { ag, hari, perHari, jamN, jamR, it, pl, ksr, rekom, aktif };
+  const rkBaris = (arr, f) => arr.length ? `<div class="list">${arr.slice(0, 10).map(r => `<div class="li"><div class="grow"><div class="t1">${esc(r.nama)}</div><div class="t2">${f(r)}</div></div><b class="num">${r.modal ? rp(r.modal) : "stok " + r.stok}</b></div>`).join("")}</div>${arr.length > 10 ? `<div class="small muted">dan ${arr.length - 10} barang lain. Daftar lengkap ada di file Excel.</div>` : ""}` : "";
+  const modalTahan = rekom.reduce((q, r) => q + r.modal, 0);
+  const rekomHtml = rekom.length ? `<div class="stcard"><h3>Rekomendasi: tunda kulakan</h3>
+      <div class="small muted">Barang yang stoknya masih ada tetapi tidak terjual atau lambat terjual dalam ${ST.hari} hari terakhir. ${modalTahan ? `Modal yang tertahan di stok ini sekitar <b>${rp(modalTahan)}</b>.` : "Isi harga beli produk supaya modal tertahan bisa dihitung."} ${ST.hari < 30 ? "Pilih 30 atau 90 hari supaya rekomendasi lebih akurat." : ""}</div>
+      ${mati.length ? `<div class="label" style="margin-top:6px">Tidak terjual sama sekali (${mati.length})</div>${rkBaris(mati, r => `Stok ${r.stok}${r.gerak ? " · gerakan stok " + r.gerak + "×" : ""}`)}` : ""}
+      ${lam.length ? `<div class="label" style="margin-top:6px">Lambat laku, stok cukup lebih dari 2 bulan (${lam.length})</div>${rkBaris(lam, r => `Stok ${r.stok} · terjual ${r.q} · cukup ±${Math.round(r.cukup)} hari · terakhir ${r.terakhir ? tglJamMut(r.terakhir) : "-"}`)}` : ""}
+      ${ST.mut && ST.mut.length ? "" : `<div class="small muted">Catatan mutasi stok baru terekam sejak versi ini dipasang, jadi data "gerakan stok" akan makin lengkap seiring waktu.</div>`}</div>` : "";
   box.innerHTML = `<div style="display:flex;flex-direction:column;gap:12px">
     <div class="kpis">
       <div class="sum"><span class="label">Pemasukan</span><b class="num">${rp(ag.total)}</b></div>
@@ -5035,6 +5177,7 @@ function renderStatistik() {
       <div class="sum"><span class="label">Rata-rata / hari buka</span><b class="num">${rp(ag.total / Math.max(1, aktif))}</b></div>
       <div class="sum"><span class="label">Total main</span><b class="num">${durasiPendek(ag.menit)}</b></div>
     </div>
+    ${DL ? `<button class="btn block" id="stExcel">Download Excel statistik</button>` : ""}
     ${ag.modal ? "" : `<div class="notice">Harga beli produk belum diisi, jadi laba kotor belum akurat.</div>`}
     <div class="stcard"><h3>Pemasukan ${bulanan ? "per bulan" : "per hari"}</h3>${stBars(serie, lab, i => `${tglLbl(i)}: ${rp(serie[i])}`, bulanan ? 1 : 1)}</div>
     <div class="stcard"><h3>Jam tersibuk</h3><div class="small muted">Puncak sekitar jam ${pad2(bestJam)}.00 (${jamN[bestJam]} transaksi)</div>${stBars(jamN, jamN.map((_, h) => h % 3 === 0 ? String(h) : ""), h => `Jam ${pad2(h)}.00: ${jamN[h]} transaksi · ${rp(jamR[h])}`)}</div>
@@ -5046,6 +5189,7 @@ function renderStatistik() {
     ${mejaRows.length ? `<div class="stcard"><h3>Pendapatan sewa per meja</h3>${stHB(mejaRows, rp)}</div>` : ""}
     ${topJ.length ? `<div class="stcard"><h3>Produk dengan penjualan terbesar</h3>${stHB(topJ, rp)}</div>` : ""}
     ${katRows.length > 1 ? `<div class="stcard"><h3>Kategori terlaris</h3>${stHB(katRows, v => v + " item")}</div>` : ""}
+    ${rekomHtml}
     ${lambat.length ? `<div class="stcard"><h3>Produk kurang laku</h3><div class="small muted">Jumlah terjual paling sedikit. Pertimbangkan jangan stok banyak-banyak.</div>${stHB(lambat, v => v + "×")}</div>` : ""}
     ${sering.length ? `<div class="stcard"><h3>Pelanggan paling sering datang</h3>${stHB(sering, v => v + "×")}${tanpaNama ? `<div class="small muted">${tanpaNama} transaksi tanpa nama pelanggan.</div>` : ""}</div>` : ""}
     ${plRows.length ? `<div class="stcard"><h3>Pelanggan dengan belanja terbesar</h3>${stHB(plRows, rp)}</div>` : ""}
@@ -5056,6 +5200,7 @@ function renderStatistik() {
     <div class="small muted">Berdasarkan transaksi ${ST.hari} hari terakhir. Rincian transaksi lama yang sudah dirapikan tidak ikut dihitung.</div>
   </div>`;
 }
+$("#stIsi").addEventListener("click", e => { if (e.target.closest("#stExcel")) unduhStatistik(); });
 $("#stIsi").addEventListener("pointerdown", e => stTip(e)); $("#stIsi").addEventListener("pointermove", e => { if (e.pointerType === "mouse") stTip(e); });
 function stTip(e) {
   const h = e.target.closest("[data-tip]"); if (!h) return; const card = h.closest(".stcard"), tb = card.querySelector("[data-tipbox]"); if (tb) { tb.textContent = h.dataset.tip; tb.classList.remove("muted"); }
