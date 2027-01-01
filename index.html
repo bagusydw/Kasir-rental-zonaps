@@ -340,7 +340,7 @@ nav.tabs .dot{position:absolute;top:5px;left:calc(50% + 8px);background:var(--ba
     <div class="chips" id="aturChips"></div>
     <div id="a-pengaturan" class="view">
     <h2>Pengaturan</h2>
-    <div class="small muted" id="verInfo">Versi aplikasi: 25 Des 2026 jam 10.00 (cetak langsung, mutasi stok, statistik Excel)</div>
+    <div class="small muted" id="verInfo">Versi aplikasi: 1 Jan 2027 jam 13.00 (cari mutasi stok dengan ketik)</div>
     <div class="notice" id="aturKaryawan" hidden>Kamu masuk sebagai karyawan. Tarif, daftar meja, dan hak akses hanya bisa diubah pemilik.</div>
     <div id="aturPemilik">
     <div class="chips" id="aturIndeks" style="margin-bottom:12px"></div>
@@ -3317,35 +3317,38 @@ function renderStok() {
 /* ---------- Mutasi stok ---------- */
 const JENIS_MUT = { jual: "Terjual", kembali: "Dikembalikan", tambah: "Tambah stok", manual: "Ubah manual (+/−)", koreksi: "Koreksi stok (form produk)", edit: "Ubah transaksi", awal: "Stok awal produk baru", lain: "Lainnya" };
 const tglJamMut = ms => { const d = new Date(ms); return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
-const MUT = { per: "30", a: "", b: "", pid: "" };
+const MUT = { per: "30", a: "", b: "", q: "" };
 function mutasiStok() {
   if (!(izin("izinProduk") || isPemilik())) { toast("Mutasi stok hanya untuk pemilik atau karyawan yang boleh kelola produk."); return; }
   const rentang = () => { const h = dayKey(); return MUT.per === "hari" ? [h, h] : MUT.per === "7" ? [geser(h, -6), h] : MUT.per === "30" ? [geser(h, -29), h] : MUT.per === "bulan" ? [h.slice(0, 8) + "01", h] : [MUT.a || h, MUT.b || h]; };
   let rows = [], muat = false;
-  const saring = () => rows.filter(r => !MUT.pid || r.pid === MUT.pid);
+  const saring = () => { const q = norm(MUT.q); return q ? rows.filter(r => q.split(" ").every(w => norm(r.nama).includes(w))) : rows; };
   const ambil = async () => {
     muat = true; draw();
     const [a, b] = rentang();
     try { rows = Object.values(await Store.get("mutasi", [["tanggal", ">=", a], ["tanggal", "<=", b]], 5000)).sort((x, y) => x.waktu - y.waktu); } catch (e) { rows = []; toast("Gagal memuat mutasi stok."); }
     muat = false; draw();
   };
+  const isiList = () => { const rs = saring(), masuk = rs.reduce((q, r) => q + (r.delta > 0 ? r.delta : 0), 0), keluar = rs.reduce((q, r) => q + (r.delta < 0 ? -r.delta : 0), 0); return muat ? `<div class="empty">Memuat…</div>` : rs.length ? `<div class="small muted">${rs.length} pergerakan · masuk +${masuk} · keluar −${keluar}. Menampilkan 60 terbaru. Rincian lengkap ada di file Excel.</div>
+        <div class="list">${rs.slice(-60).reverse().map(r => `<div class="li"><div class="grow"><div class="t1">${esc(r.nama)}</div><div class="t2">${esc(tglJamMut(r.waktu))} · ${esc(JENIS_MUT[r.jenis] || r.jenis)}${r.ket ? " · " + esc(r.ket) : ""}${r.kasir ? " · " + esc(r.kasir) : ""}</div></div>
+          <div class="num" style="text-align:right"><b style="color:${r.delta < 0 ? "var(--bad)" : "var(--ok)"}">${r.delta > 0 ? "+" : ""}${r.delta}</b><div class="small muted">${r.awal} → ${r.akhir}</div></div></div>`).join("")}</div>`
+        : `<div class="empty">Belum ada catatan mutasi di periode ini. Pencatatan mulai sejak versi aplikasi ini dipasang.</div>`; };
   const draw = () => {
-    const [a, b] = rentang(), rs = saring(), masuk = rs.reduce((q, r) => q + (r.delta > 0 ? r.delta : 0), 0), keluar = rs.reduce((q, r) => q + (r.delta < 0 ? -r.delta : 0), 0);
+    const [a, b] = rentang(), rs = saring();
     sheet(`<h2>Mutasi stok</h2>
       <div class="chips" id="mPer">${[["hari", "Hari ini"], ["7", "7 hari"], ["30", "30 hari"], ["bulan", "Bulan ini"], ["custom", "Pilih tanggal"]].map(([k, l]) => `<button class="chip" data-mp="${k}" aria-pressed="${MUT.per === k}">${l}</button>`).join("")}</div>
       ${MUT.per === "custom" ? `<div class="row" style="flex-wrap:nowrap"><input type="date" class="field" id="mA" value="${esc(a)}" style="font-size:14px"><span class="muted">s/d</span><input type="date" class="field" id="mB" value="${esc(b)}" style="font-size:14px"></div>` : ""}
-      <select class="field" id="mProd"><option value="">Semua produk</option>${prodList().map(([id, p]) => `<option value="${esc(id)}" ${MUT.pid === id ? "selected" : ""}>${esc(p.nama)}</option>`).join("")}</select>
-      ${muat ? `<div class="empty">Memuat…</div>` : rs.length ? `<div class="small muted">${rs.length} pergerakan · masuk +${masuk} · keluar −${keluar}. Menampilkan 60 terbaru. Rincian lengkap ada di file Excel.</div>
-        <div class="list">${rs.slice(-60).reverse().map(r => `<div class="li"><div class="grow"><div class="t1">${esc(r.nama)}</div><div class="t2">${esc(tglJamMut(r.waktu))} · ${esc(JENIS_MUT[r.jenis] || r.jenis)}${r.ket ? " · " + esc(r.ket) : ""}${r.kasir ? " · " + esc(r.kasir) : ""}</div></div>
-          <div class="num" style="text-align:right"><b style="color:${r.delta < 0 ? "var(--bad)" : "var(--ok)"}">${r.delta > 0 ? "+" : ""}${r.delta}</b><div class="small muted">${r.awal} → ${r.akhir}</div></div></div>`).join("")}</div>`
-        : `<div class="empty">Belum ada catatan mutasi di periode ini. Pencatatan mulai sejak versi aplikasi ini dipasang.</div>`}
+      <div class="inputbar"><input class="field" id="mCari" placeholder="Ketik nama produk…" autocomplete="off" value="${esc(MUT.q)}"><button class="btn" id="mCariHapus" type="button" ${MUT.q ? "" : "hidden"} style="min-height:48px;padding:0 20px;font-size:17px;font-weight:800;background:#FF5A5F;border-color:#E03A3F;color:#fff">Hapus</button></div>
+      <div id="mList">${isiList()}</div>
       ${DL ? `<button class="btn primary block" id="mExcel" ${rs.length ? "" : "disabled"}>Download Excel</button>` : ""}
       <button class="btn ghost block" data-close>Tutup</button>`, el => {
         el.querySelector("#mPer").onclick = e => { const x = e.target.closest("[data-mp]"); if (x) { MUT.per = x.dataset.mp; if (MUT.per === "custom") { const r0 = rentang(); MUT.a = r0[0]; MUT.b = r0[1]; } ambil(); } };
         const ma = el.querySelector("#mA"), mb = el.querySelector("#mB");
         if (ma) ma.onchange = mb.onchange = () => { MUT.a = ma.value; MUT.b = mb.value; if (MUT.a && MUT.b && MUT.a <= MUT.b) ambil(); };
-        el.querySelector("#mProd").onchange = e => { MUT.pid = e.target.value; draw(); };
-        const xb = el.querySelector("#mExcel"); if (xb) xb.onclick = () => unduhMutasi(saring(), a, b);
+        const mc = el.querySelector("#mCari"), mh = el.querySelector("#mCariHapus");
+        const segar = () => { MUT.q = mc.value; mh.hidden = !mc.value; el.querySelector("#mList").innerHTML = isiList(); const x = el.querySelector("#mExcel"); if (x) x.disabled = !saring().length; };
+        mc.oninput = segar; mh.onclick = () => { mc.value = ""; segar(); mc.focus(); };
+        const xb = el.querySelector("#mExcel"); if (xb) xb.onclick = () => { const r2 = saring(); if (r2.length) unduhMutasi(r2, a, b); };
       });
   };
   ambil();
